@@ -1,4 +1,5 @@
 """Automated HTML semantic, accessibility (WCAG 2.2 AA), and security-header tests."""
+
 from __future__ import annotations
 
 import json

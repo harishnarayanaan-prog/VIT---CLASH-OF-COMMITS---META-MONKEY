@@ -1,4 +1,5 @@
 """Configuration dataclasses and strict input validators."""
+
 from __future__ import annotations
 
 import json
@@ -69,7 +70,7 @@ class RobotConfig:
 def load_config(path: str | pathlib.Path | None = None) -> RobotConfig:
     """Load and validate RobotConfig from JSON file."""
     cfg_path = pathlib.Path(path) if path else DEFAULT_CONFIG_PATH
-    with open(cfg_path, "r", encoding="utf-8") as fh:
+    with open(cfg_path, encoding="utf-8") as fh:
         raw: dict[str, Any] = json.load(fh)
     pid_raw = raw.get("pid", {})
     pid = PidConfig(
