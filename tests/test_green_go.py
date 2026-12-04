@@ -255,6 +255,27 @@ class VisionAndControlTests(unittest.TestCase):
                 self.assertIn(b"Content-Type: image/jpeg", chunk)
                 self.assertIn(b"\xff\xd8", chunk)
 
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/status.json?token={test_tok}", timeout=3) as resp:  # noqa: S310
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+
+            head_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/status.json?token={test_tok}",
+                method="HEAD",
+            )
+            with urllib.request.urlopen(head_req, timeout=3) as resp:  # noqa: S310
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.read(), b"")
+
+            post_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/status.json?token={test_tok}",
+                data=b"{}",
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as m405:
+                urllib.request.urlopen(post_req, timeout=3)  # noqa: S310
+            self.assertEqual(m405.exception.code, 405)
+
             with self.assertRaises(urllib.error.HTTPError) as ctx:
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/unknown?token={test_tok}", timeout=3)  # noqa: S310
             self.assertEqual(ctx.exception.code, 404)
@@ -283,6 +304,10 @@ class VisionAndControlTests(unittest.TestCase):
             fake_ser.write.assert_any_call(b"P\n")
             uno.move(40, 260, 150)
             fake_ser.write.assert_any_call(b"M,130,175,150\n")
+            uno.move(150, 150, 9999)
+            fake_ser.write.assert_any_call(b"M,150,150,500\n")
+            uno.move(150, 150, -5)
+            fake_ser.write.assert_any_call(b"M,150,150,1\n")
             uno.poll()
             self.assertEqual(uno.dist, 14)
             self.assertEqual(uno.fault_state, "FAULT_OBSTACLE")
@@ -323,11 +348,28 @@ class VisionAndControlTests(unittest.TestCase):
             uno.poll()
             self.assertEqual(uno.dist, 185)
 
+        # A2: Oversized lines ignored; repeated malformed lines trigger safe stop
+        self.assertEqual(green_go.parse_uno_line("D," + "9" * 80), (None, None))
+        bad_line_ser = mock.MagicMock()
+        bad_line_ser.readline.return_value = b"PONG\n"
+        bad_line_ser.in_waiting = 64
+        bad_line_ser.read.return_value = b"GARBAGE\n" * 6
+        bad_line_mod = types.SimpleNamespace(Serial=mock.MagicMock(return_value=bad_line_ser))
+        with mock.patch.object(serial_link, "serial", bad_line_mod), \
+             mock.patch.object(serial_link.time, "sleep", return_value=None):
+            uno = green_go.Uno(port="/dev/ttyACM0")
+            uno.poll()
+            self.assertEqual(uno.fault_state, "SERIAL_PARSE_ERROR")
+            bad_line_ser.write.assert_any_call(b"S\n")
+
     def test_parse_args_and_cam_reads_video_file(self) -> None:
         args = green_go.parse_args(["--dry-run", "--web", "9090", "--hud-token", "abc"])
         self.assertTrue(args.dry_run)
         self.assertEqual(args.web, 9090)
         self.assertEqual(args.token, "abc")
+        args_alias = green_go.parse_args(["--hud-host", "127.0.0.1", "--hud-port", "8181"])
+        self.assertEqual(args_alias.host, "127.0.0.1")
+        self.assertEqual(args_alias.web, 8181)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             vid_path = pathlib.Path(tmpdir) / "test.avi"
@@ -431,6 +473,18 @@ class VisionAndControlTests(unittest.TestCase):
             run_loop(cam, uno, tracker, pid, cfg, max_iterations=1)
             self.assertIn("SERIAL DISCONNECTED", STATE["status"])
 
+        # Stale camera frame (> 0.5 s) -> stop
+        class StaleCam:
+            def read(self) -> tuple[np.ndarray | None, float]:
+                return f_center, 100.0
+
+        stale_uno = FakeUno()
+        with mock.patch("robot.main.time.sleep", return_value=None), \
+             mock.patch("robot.main.time.monotonic", side_effect=[100.6, 100.7]):
+            run_loop(StaleCam(), stale_uno, tracker, pid, cfg, max_iterations=1)
+            self.assertIn("NO FRAME", STATE["status"])
+            self.assertGreaterEqual(stale_uno.stops, 1)
+
         # Exercise main() wiring and KeyboardInterrupt clean shutdown
         with mock.patch("robot.main.Cam", return_value=cam), \
              mock.patch("robot.main.run_loop", side_effect=KeyboardInterrupt), \
@@ -463,6 +517,25 @@ class PropertyFuzzTests(unittest.TestCase):
         self.assertLessEqual(abs(r), green_go.MAX_PWM)
         if prev != 0 and target != 0 and (prev > 0) != (target > 0):
             self.assertEqual(r, 0)
+
+
+class GoldenMasterTests(unittest.TestCase):
+    def test_golden_master_behavior(self) -> None:
+        fixture = REPO_ROOT / "tests" / "fixtures" / "golden_master.json"
+        expected_cases = json.loads(fixture.read_text(encoding="utf-8"))
+        cfg = RobotConfig()
+        tracker = VisionTracker(cfg)
+        for case in expected_cases:
+            found, err, _, conf = tracker.detect(make_tape_frame(case["cx"]))
+            mode, act, status, _ = green_go.step_fsm(
+                "GO", 2 if found else 0, err, 0.0, None, cfg=cfg
+            )
+            self.assertEqual(found, case["found"], case["name"])
+            self.assertAlmostEqual(err, case["err"], places=5, msg=case["name"])
+            self.assertAlmostEqual(conf, case["conf"], places=2, msg=case["name"])
+            self.assertEqual(mode, case["mode"], case["name"])
+            self.assertEqual(list(act) if act else None, case["action"], case["name"])
+            self.assertEqual(status, case["status"], case["name"])
 
 
 if __name__ == "__main__":
