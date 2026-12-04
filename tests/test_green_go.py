@@ -670,6 +670,85 @@ class SmartDecisionAndFeaturesTests(unittest.TestCase):
         self.assertLessEqual(bounds["green_lo"][0], 60)
         self.assertGreaterEqual(bounds["green_hi"][0], 60)
 
+        # Cover recentre timeout reason, HUD cache/empty frame, and PID run_loop mode
+        cfg = RobotConfig(settle_s=0.0, line_loss_grace_frames=1)
+        to_dec = green_go.decide(
+            green_go.DecisionContext(
+                connected=True,
+                fault_state="OK",
+                frame_valid=True,
+                frame_age_s=0.02,
+                green_count=3,
+                found=True,
+                error_px=45.0,
+                confidence=0.9,
+                dist_cm=85,
+                filtered_dist_cm=85,
+                mode="RECENTRE",
+                recentre_elapsed_s=13.0,
+                cfg=cfg,
+            )
+        )
+        self.assertIn("timed out", to_dec.reason)
+
+        # HUD render edge cases: frame is None & min_interval_s cache hit
+        self.assertIsNone(
+            green_go.render(
+                {
+                    "frame": None,
+                    "mask": None,
+                    "err": 0.0,
+                    "confidence": 0.0,
+                    "status": "",
+                    "reason": "",
+                    "lighting_warning": "",
+                    "dist": -1,
+                    "fault": "OK",
+                    "pwm_l": 0,
+                    "pwm_r": 0,
+                    "connected": False,
+                }
+            )
+        )
+        f_ok = make_tape_frame(160)
+        green_go.STATE["frame"] = f_ok
+        jpg1 = green_go.render(min_interval_s=0.0)
+        jpg2 = green_go.render(min_interval_s=60.0)
+        self.assertIsNotNone(jpg1)
+        self.assertEqual(jpg1, jpg2)
+
+        # Exercise PID mode inside run_loop with read_if_new
+        class PidCam:
+            def __init__(self) -> None:
+                self.t = 200.0
+
+            def read_if_new(self, last_stamp: float) -> tuple[np.ndarray, float, bool]:
+                self.t += 0.03
+                return f_ok, self.t, self.t != last_stamp
+
+        pid_uno = mock.MagicMock()
+        pid_uno.dist = 85
+        pid_uno.fault_state = "OK"
+        pid_uno.connected = True
+        with (
+            mock.patch("robot.main.time.sleep", return_value=None),
+            mock.patch(
+                "robot.main.time.monotonic", side_effect=[200.1 + i * 0.03 for i in range(10)]
+            ),
+        ):
+            run_loop(
+                PidCam(),
+                pid_uno,
+                VisionTracker(cfg),
+                PidController(0.28, 0.015, 0.08),
+                cfg,
+                max_iterations=3,
+                controller_mode="pid",
+                approach_slowdown=True,
+                recover_lost=True,
+            )
+            self.assertGreaterEqual(pid_uno.move.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

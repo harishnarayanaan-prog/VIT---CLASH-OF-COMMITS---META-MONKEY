@@ -92,9 +92,22 @@ class WebAccessibilityAndSecurityTests(unittest.TestCase):
                 self.assertIn("noopener", rel)
                 self.assertIn("noreferrer", rel)
 
-        # Captions file exists and starts with WEBVTT
+        # Captions file exists, starts with WEBVTT, and cues do not overlap
         vtt = (WEB_DIR / "captions.vtt").read_text(encoding="utf-8")
         self.assertTrue(vtt.startswith("WEBVTT"))
+        cue_times = re.findall(r"(\d{2}:\d{2}\.\d{3})\s+-->\s+(\d{2}:\d{2}\.\d{3})", vtt)
+        self.assertGreaterEqual(len(cue_times), 5)
+
+        def to_ms(ts: str) -> int:
+            mins, secs = ts.split(":")
+            return int(round((int(mins) * 60 + float(secs)) * 1000))
+
+        prev_end = -1
+        for start_s, end_s in cue_times:
+            start_ms, end_ms = to_ms(start_s), to_ms(end_s)
+            self.assertLess(start_ms, end_ms)
+            self.assertGreaterEqual(start_ms, prev_end)
+            prev_end = end_ms
 
     def test_css_a11y_rules_and_security_configs(self) -> None:
         css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")

@@ -307,7 +307,7 @@ function stopWebcam() {
   }
   webcamBtn.setAttribute("aria-pressed", "false");
   webcamBtn.textContent = "Use Laptop Webcam";
-  updateSyntheticSim();
+  requestAnimationFrame(updateSyntheticSim);
 }
 
 webcamBtn.addEventListener("click", async () => {
@@ -345,7 +345,7 @@ resetFaultBtn.addEventListener("click", () => {
     latchedFault = "OK";
     fsmMode = "GO";
   }
-  updateSyntheticSim();
+  requestAnimationFrame(updateSyntheticSim);
 });
 
 const PRESETS = {
@@ -370,7 +370,7 @@ document.querySelectorAll("[data-preset]").forEach((btn) => {
     curveEl.value = p.curve;
     distEl.value = p.dist;
     presentEl.checked = p.visible;
-    updateSyntheticSim();
+    requestAnimationFrame(updateSyntheticSim);
   });
 });
 
@@ -395,7 +395,7 @@ autoBtn.addEventListener("click", () => {
     offsetEl.value = Math.round(55 * Math.sin(tick));
     curveEl.value = Math.round(30 * Math.cos(tick * 1.3));
     distEl.value = tick % 12 > 9.5 ? 14 : 85;
-    updateSyntheticSim();
+    requestAnimationFrame(updateSyntheticSim);
   }, 50);
 });
 
@@ -410,4 +410,4 @@ document.addEventListener("visibilitychange", () => {
   if (webcamStream) stopWebcam();
 });
 
-updateSyntheticSim();
+requestAnimationFrame(updateSyntheticSim);

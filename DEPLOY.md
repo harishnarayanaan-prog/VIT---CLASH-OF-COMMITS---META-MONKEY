@@ -27,6 +27,11 @@ gcloud run deploy meta-monkey-demo \
 
 GitHub Actions manual deployment workflow is also included at `.github/workflows/deploy-cloudrun.yml` (set `GCP_PROJECT_ID` and `GCP_SA_KEY` repository secrets).
 
-## Option B: Vercel Mirror (`vercel.json`)
+## Option B: GitHub Pages (Active Live Showcase)
 
-The production mirror is live at `https://meta-monkey-4wd-robot.vercel.app` using `outputDirectory: "web"` and security headers in `vercel.json`.
+Every push to `main` automatically deploys `web/` via `.github/workflows/pages.yml` to:
+`https://harishnarayanaan-prog.github.io/VIT---CLASH-OF-COMMITS---META-MONKEY/`
+
+## Option C: Vercel Mirror (`vercel.json`)
+
+Connect the repository in Vercel (`outputDirectory: "web"`) to deploy with the strict CSP and immutable cache headers in `vercel.json`.
