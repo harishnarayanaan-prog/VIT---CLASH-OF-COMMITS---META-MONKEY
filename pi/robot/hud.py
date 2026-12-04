@@ -176,13 +176,34 @@ class HudHandler(BaseHTTPRequestHandler):
             else:
                 self._ip_conns[ip] = cur - 1
 
+    def _method_not_allowed(self) -> None:
+        self.send_response(405)
+        self._send_common_headers()
+        self.send_header("Allow", "GET, HEAD")
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"Method Not Allowed")
+
+    do_POST = _method_not_allowed
+    do_PUT = _method_not_allowed
+    do_DELETE = _method_not_allowed
+    do_PATCH = _method_not_allowed
+    do_OPTIONS = _method_not_allowed
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._handle_get(send_body=False)
+
     def do_GET(self) -> None:  # noqa: N802
+        self._handle_get(send_body=True)
+
+    def _handle_get(self, send_body: bool) -> None:
         if not self._acquire_ip_slot():
             self.send_response(429)
             self._send_common_headers()
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
-            self.wfile.write(b"Too many concurrent connections")
+            if send_body:
+                self.wfile.write(b"Too many concurrent connections")
             return
         try:
             if not self._is_authorized():
@@ -190,7 +211,8 @@ class HudHandler(BaseHTTPRequestHandler):
                 self._send_common_headers()
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
-                self.wfile.write(b"Unauthorized")
+                if send_body:
+                    self.wfile.write(b"Unauthorized")
                 return
 
             path = urllib.parse.urlparse(self.path).path
@@ -199,6 +221,8 @@ class HudHandler(BaseHTTPRequestHandler):
                 self._send_common_headers()
                 self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
                 self.end_headers()
+                if not send_body:
+                    return
                 with self._conn_lock:
                     type(self)._active_streams += 1
                 try:
@@ -237,7 +261,8 @@ class HudHandler(BaseHTTPRequestHandler):
                 self._send_common_headers()
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.end_headers()
-                self.wfile.write(payload)
+                if send_body:
+                    self.wfile.write(payload)
             elif path == "/hud.css":
                 css = (
                     b"body{background:#111;color:#eee;text-align:center;font-family:sans-serif;margin:1rem}"
@@ -247,7 +272,8 @@ class HudHandler(BaseHTTPRequestHandler):
                 self._send_common_headers()
                 self.send_header("Content-Type", "text/css; charset=utf-8")
                 self.end_headers()
-                self.wfile.write(css)
+                if send_body:
+                    self.wfile.write(css)
             elif path in ("/", "/index.html"):
                 page = (
                     b"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
@@ -259,13 +285,15 @@ class HudHandler(BaseHTTPRequestHandler):
                 self._send_common_headers()
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
-                self.wfile.write(page)
+                if send_body:
+                    self.wfile.write(page)
             else:
                 self.send_response(404)
                 self._send_common_headers()
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
-                self.wfile.write(b"Not found")
+                if send_body:
+                    self.wfile.write(b"Not found")
         finally:
             self._release_ip_slot()
 

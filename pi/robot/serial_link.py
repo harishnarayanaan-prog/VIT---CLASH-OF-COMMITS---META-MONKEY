@@ -25,6 +25,8 @@ _CFG = RobotConfig()
 
 def parse_uno_line(line: str) -> tuple[int | None, str | None]:
     """Parse validated distance and fault state from a single Arduino serial line."""
+    if not isinstance(line, str):
+        return None, None
     clean = line.strip()
     if not clean or len(clean) > 64:
         return None, None

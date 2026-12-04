@@ -80,8 +80,8 @@ def parse_args(argv: Sequence[str] | None = None, default_cfg: RobotConfig | Non
     ap.add_argument("--config", default=None, help="Path to JSON config (default: pi/config.json)")
     ap.add_argument("--camera", default="0", help="Camera index or V4L2 device path (default: 0)")
     ap.add_argument("--port", default="auto", help="Arduino serial port or 'auto'")
-    ap.add_argument("--host", default=cfg.web_host, help="HTTP HUD bind host (default: 127.0.0.1)")
-    ap.add_argument("--web", type=int, default=cfg.web_port, help="MJPEG live-view HTTP port (default: 8080)")
+    ap.add_argument("--hud-host", "--host", dest="host", default=cfg.web_host, help="HTTP HUD bind host (default: 127.0.0.1)")
+    ap.add_argument("--hud-port", "--web", dest="web", type=int, default=cfg.web_port, help="MJPEG live-view HTTP port (default: 8080)")
     ap.add_argument(
         "--hud-token",
         "--token",
