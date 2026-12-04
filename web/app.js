@@ -50,6 +50,7 @@ const OUT_TOL = 30, IN_TOL = 15, FORWARD_PWM = 150, MAX_PWM = 175, STEER_GAIN = 
 
 let webcamStream = null;
 let webcamRaf = null;
+let webcamMaskImg = null;
 let sweepTimer = null;
 let fsmMode = "GO";
 let latchedFault = "OK";
@@ -250,7 +251,8 @@ function processWebcamFrame() {
     ctx.drawImage(webcamVideo, 0, 0, W, H);
     const camImg = ctx.getImageData(0, 0, W, H);
     const data = camImg.data;
-    const maskImg = ctx.createImageData(W, H);
+    if (!webcamMaskImg) webcamMaskImg = ctx.createImageData(W, H);
+    const maskImg = webcamMaskImg;
     const mOut = maskImg.data;
     const bin = new Uint8Array(W * H);
 
@@ -387,6 +389,17 @@ autoBtn.addEventListener("click", () => {
     distEl.value = tick % 12 > 9.5 ? 14 : 85;
     updateSyntheticSim();
   }, 50);
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  if (sweepTimer) {
+    clearInterval(sweepTimer);
+    sweepTimer = null;
+    autoBtn.setAttribute("aria-pressed", "false");
+    autoBtn.textContent = "Auto-Drive Sweep";
+  }
+  if (webcamStream) stopWebcam();
 });
 
 updateSyntheticSim();
