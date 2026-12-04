@@ -66,6 +66,9 @@ class VisionAndControlTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             start_hud_server(8080, host="0.0.0.0", token=None)  # noqa: S104
+        with mock.patch("robot.hud.ThreadingHTTPServer", side_effect=OSError("Address in use")):
+            with self.assertRaises(SystemExit):
+                start_hud_server(8080, host="127.0.0.1")
 
         self.assertEqual(validate_serial_port("auto"), "auto")
         self.assertEqual(validate_serial_port("/dev/ttyACM0"), "/dev/ttyACM0")

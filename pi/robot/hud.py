@@ -278,7 +278,11 @@ def start_hud_server(port: int, host: str = _CFG.web_host, token: str | None = N
         )
     HudHandler.auth_token = token
     ThreadingHTTPServer.daemon_threads = True
-    srv = ThreadingHTTPServer((host, port), HudHandler)
+    try:
+        srv = ThreadingHTTPServer((host, port), HudHandler)
+    except OSError as exc:
+        LOG.error("Cannot bind HUD server on %s:%d (%s)", host, port, exc)
+        raise SystemExit(f"HUD port {port} on {host} unavailable: {exc}") from exc
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     LOG.info("Live HUD server listening at http://%s:%d (auth=%s)", host, port, "enabled" if token else "loopback")
     return srv
