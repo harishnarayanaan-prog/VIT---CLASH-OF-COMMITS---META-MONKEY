@@ -46,7 +46,7 @@ class Cam:
             if ret and frame is not None:
                 arr = np.asarray(frame, dtype=np.uint8)
                 with self.lock:
-                    self.frame, self.stamp = arr, time.time()
+                    self.frame, self.stamp = arr, time.monotonic()
             else:
                 time.sleep(0.05)
 
@@ -117,7 +117,7 @@ def run_loop(
     last_good_stamp = 0.0
     while max_iterations is None or iters < max_iterations:
         iters += 1
-        now = time.time()
+        now = time.monotonic()
         if read_if_new is not None:
             frame, stamp, _is_new = read_if_new(last_stamp)
         else:

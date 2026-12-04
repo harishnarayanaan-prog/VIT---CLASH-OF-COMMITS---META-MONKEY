@@ -406,7 +406,7 @@ class VisionAndControlTests(unittest.TestCase):
         uno = FakeUno()
 
         with mock.patch("robot.main.time.sleep", return_value=None), \
-             mock.patch("robot.main.time.time", side_effect=[100.0 + i * 0.03 for i in range(40)]):
+             mock.patch("robot.main.time.monotonic", side_effect=[100.0 + i * 0.03 for i in range(40)]):
             run_loop(cam, uno, tracker, pid, cfg, max_iterations=8)
             self.assertGreaterEqual(len(uno.moves), 2)
             self.assertGreaterEqual(uno.stops, 2)
