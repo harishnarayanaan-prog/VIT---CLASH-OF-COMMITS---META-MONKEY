@@ -1,4 +1,5 @@
 """Read-only HTTP HUD server with token auth, per-IP limits, and on-demand JPEG encode."""
+
 from __future__ import annotations
 
 import hmac
@@ -82,7 +83,11 @@ def render_hud_jpeg(
         return None
     now = time.monotonic()
     with _JPEG_CACHE_LOCK:
-        if min_interval_s > 0.0 and _LAST_JPEG is not None and (now - _LAST_JPEG_TS) < min_interval_s:
+        if (
+            min_interval_s > 0.0
+            and _LAST_JPEG is not None
+            and (now - _LAST_JPEG_TS) < min_interval_s
+        ):
             return _LAST_JPEG
 
     left = cv2.resize(f, (cfg.width, cfg.height))
@@ -90,12 +95,17 @@ def render_hud_jpeg(
     for y in (cfg.far_top, cfg.near_top, cfg.near_bot - 1):
         cv2.line(left, (0, y), (cfg.width, y), (0, 200, 255), 1)
     m = snap["mask"]
-    right = cv2.cvtColor(cv2.resize(m, (cfg.width, cfg.height)), cv2.COLOR_GRAY2BGR) if m is not None else np.zeros_like(left)
+    right = (
+        cv2.cvtColor(cv2.resize(m, (cfg.width, cfg.height)), cv2.COLOR_GRAY2BGR)
+        if m is not None
+        else np.zeros_like(left)
+    )
     img = np.hstack([left, right])
     cv2.putText(img, snap["status"][:58], (4, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 0), 1)
     cv2.putText(
         img,
-        f"err={snap['err']:+.0f}px  conf={snap['confidence']:.2f}  dist={snap['dist']}cm  {snap['fault']}",
+        f"err={snap['err']:+.0f}px  conf={snap['confidence']:.2f}  "
+        f"dist={snap['dist']}cm  {snap['fault']}",
         (4, cfg.height - 8),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.44,
@@ -113,7 +123,7 @@ def render_hud_jpeg(
 
 
 class HudHandler(BaseHTTPRequestHandler):
-    """Read-only HTTP server handler for HUD (/), MJPEG stream (/stream), and telemetry (/status.json)."""
+    """Read-only HTTP HUD handler for /, /stream MJPEG, and /status.json."""
 
     auth_token: str | None = None
     max_conns_per_ip: int = 4
@@ -137,7 +147,8 @@ class HudHandler(BaseHTTPRequestHandler):
     def _send_common_headers(self) -> None:
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+            "default-src 'self'; script-src 'none'; style-src 'self'; "
+            "img-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
         )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -277,7 +288,8 @@ class HudHandler(BaseHTTPRequestHandler):
             elif path in ("/", "/index.html"):
                 page = (
                     b"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-                    b"<title>4WD Robot HUD</title><link rel='stylesheet' href='/hud.css'></head><body>"
+                    b"<title>4WD Robot HUD</title>"
+                    b"<link rel='stylesheet' href='/hud.css'></head><body>"
                     b"<h3>4WD Green Line Robot - Read-Only Live HUD (camera | green mask)</h3>"
                     b"<img src='/stream' alt='Live robot camera and green HSV mask'></body></html>"
                 )
@@ -298,11 +310,14 @@ class HudHandler(BaseHTTPRequestHandler):
             self._release_ip_slot()
 
 
-def start_hud_server(port: int, host: str = _CFG.web_host, token: str | None = None) -> ThreadingHTTPServer:
-    """Start daemon HTTP server for read-only live HUD diagnostics (fails closed if exposed without token)."""
+def start_hud_server(
+    port: int, host: str = _CFG.web_host, token: str | None = None
+) -> ThreadingHTTPServer:
+    """Start daemon HTTP HUD server; fails closed on non-loopback without token."""
     if host not in _LOOPBACK_HOSTS and not token:
         raise ValueError(
-            f"Refusing unauthenticated non-loopback HUD bind on {host!r}; supply --hud-token or HUD_TOKEN."
+            f"Refusing unauthenticated non-loopback HUD bind on {host!r}; "
+            "supply --hud-token or HUD_TOKEN."
         )
     HudHandler.auth_token = token
     ThreadingHTTPServer.daemon_threads = True
@@ -312,5 +327,10 @@ def start_hud_server(port: int, host: str = _CFG.web_host, token: str | None = N
         LOG.error("Cannot bind HUD server on %s:%d (%s)", host, port, exc)
         raise SystemExit(f"HUD port {port} on {host} unavailable: {exc}") from exc
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    LOG.info("Live HUD server listening at http://%s:%d (auth=%s)", host, port, "enabled" if token else "loopback")
+    LOG.info(
+        "Live HUD server listening at http://%s:%d (auth=%s)",
+        host,
+        port,
+        "enabled" if token else "loopback",
+    )
     return srv

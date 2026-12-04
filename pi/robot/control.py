@@ -1,12 +1,13 @@
 """PID steering, PWM safety clamping, slew-rate ramping, and FSM transitions."""
+
 from __future__ import annotations
 
-from typing import Literal, Union
+from typing import Literal
 
 from robot.config import RobotConfig
 
 _CFG = RobotConfig()
-Action = Union[tuple[Literal["STOP"]], tuple[Literal["MOVE"], float, float, int], None]
+Action = tuple[Literal["STOP"]] | tuple[Literal["MOVE"], float, float, int] | None
 
 
 def clamp_pwm(

@@ -1,4 +1,5 @@
 """Main controller loop combining Cam, VisionTracker, PidController, Uno, and HudServer."""
+
 from __future__ import annotations
 
 import argparse
@@ -7,7 +8,8 @@ import os
 import sys
 import threading
 import time
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 import cv2
 import numpy as np
@@ -73,15 +75,30 @@ class Cam:
         self.cap.release()
 
 
-def parse_args(argv: Sequence[str] | None = None, default_cfg: RobotConfig | None = None) -> argparse.Namespace:
+def parse_args(
+    argv: Sequence[str] | None = None, default_cfg: RobotConfig | None = None
+) -> argparse.Namespace:
     """Parse and validate CLI arguments."""
     cfg = default_cfg or RobotConfig()
     ap = argparse.ArgumentParser(description="4WD Green Line Follower Robot controller")
     ap.add_argument("--config", default=None, help="Path to JSON config (default: pi/config.json)")
     ap.add_argument("--camera", default="0", help="Camera index or V4L2 device path (default: 0)")
     ap.add_argument("--port", default="auto", help="Arduino serial port or 'auto'")
-    ap.add_argument("--hud-host", "--host", dest="host", default=cfg.web_host, help="HTTP HUD bind host (default: 127.0.0.1)")
-    ap.add_argument("--hud-port", "--web", dest="web", type=int, default=cfg.web_port, help="MJPEG live-view HTTP port (default: 8080)")
+    ap.add_argument(
+        "--hud-host",
+        "--host",
+        dest="host",
+        default=cfg.web_host,
+        help="HTTP HUD bind host (default: 127.0.0.1)",
+    )
+    ap.add_argument(
+        "--hud-port",
+        "--web",
+        dest="web",
+        type=int,
+        default=cfg.web_port,
+        help="MJPEG live-view HTTP port (default: 8080)",
+    )
     ap.add_argument(
         "--hud-token",
         "--token",
@@ -89,7 +106,15 @@ def parse_args(argv: Sequence[str] | None = None, default_cfg: RobotConfig | Non
         default=os.environ.get("HUD_TOKEN"),
         help="Optional Bearer/query auth token for HTTP HUD",
     )
-    ap.add_argument("--dry-run", action="store_true", help="Run vision + live view without an Arduino connected")
+    ap.add_argument(
+        "--log-level",
+        default="INFO",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+        help="Logging verbosity level (default: INFO)",
+    )
+    ap.add_argument(
+        "--dry-run", action="store_true", help="Run vision + live view without an Arduino connected"
+    )
     args = ap.parse_args(argv)
     if not (1 <= int(args.web) <= 65535):
         ap.error("--web must be between 1 and 65535")
@@ -162,14 +187,18 @@ def run_loop(
             green_count = 0
             mode = "GO"
             pid.reset()
-            status = "SENSOR FAULT - STOPPED" if uno.dist < 0 else f"OBSTACLE {uno.dist} cm - STOPPED"
+            status = (
+                "SENSOR FAULT - STOPPED" if uno.dist < 0 else f"OBSTACLE {uno.dist} cm - STOPPED"
+            )
         elif stamp == last_stamp:
             time.sleep(0.005)
             continue
         else:
             dt = 0.033 if last_stamp == 0.0 else (stamp - last_stamp)
             last_stamp = stamp
-            found, err, mask, conf = tracker.detect(frame, copy_full_mask=HudHandler.has_active_streams())
+            found, err, mask, conf = tracker.detect(
+                frame, copy_full_mask=HudHandler.has_active_streams()
+            )
             update_state(mask=mask, err=err, confidence=conf)
 
             if found:
@@ -224,8 +253,11 @@ def run_loop(
 
 def main(argv: Sequence[str] | None = None) -> None:
     """Run vision tracking, PID control loop, Arduino serial safety, and live HTTP HUD."""
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     args = parse_args(argv)
+    logging.basicConfig(
+        level=getattr(logging, args.log_level),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
     cfg = load_config(args.config)
     try:
         src = validate_camera_source(args.camera)

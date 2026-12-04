@@ -1,6 +1,8 @@
 """Validated 115200-baud serial link for the Arduino Uno safety slave."""
+
 from __future__ import annotations
 
+import contextlib
 import glob
 import logging
 import re
@@ -48,7 +50,10 @@ class Uno:
 
     def __init__(self, port: str = "auto", cfg: RobotConfig = _CFG) -> None:
         if serial is None:
-            sys.exit("pyserial is not installed. Run: pip install -r pi/requirements.txt (or use --dry-run).")
+            sys.exit(
+                "pyserial is not installed. Run: pip install -r pi/requirements.txt "
+                "(or use --dry-run)."
+            )
         validated_port = validate_serial_port(port)
         ports = (
             sorted(glob.glob("/dev/ttyACM*") + glob.glob("/dev/ttyUSB*"))
@@ -56,7 +61,9 @@ class Uno:
             else [validated_port]
         )
         if not ports:
-            sys.exit("Arduino not found. Check the USB cable (or run with --dry-run for vision testing).")
+            sys.exit(
+                "Arduino not found. Check the USB cable (or run with --dry-run for vision testing)."
+            )
         self.cfg = cfg
         self.ser: Any = serial.Serial(ports[0], 115200, timeout=0.05)
         time.sleep(2.2)
@@ -70,10 +77,8 @@ class Uno:
             LOG.warning("Arduino %s handshake attempt %d got %r", ports[0], attempt + 1, reply)
             time.sleep(0.1)
         if reply != "PONG":
-            try:
+            with contextlib.suppress(OSError):
                 self.ser.close()
-            except OSError:
-                pass
             sys.exit(f"Arduino handshake failed on {ports[0]} (expected PONG, got {reply!r}).")
         LOG.info("Arduino %s handshake reply: %s", ports[0], reply)
         self.dist = 200
@@ -142,7 +147,9 @@ class Uno:
                 dist_val, state_val = parse_uno_line(clean)
                 if dist_val is None and state_val is None:
                     self._parse_errors += 1
-                    LOG.warning("Ignoring malformed Arduino line (%d): %r", self._parse_errors, clean[:64])
+                    LOG.warning(
+                        "Ignoring malformed Arduino line (%d): %r", self._parse_errors, clean[:64]
+                    )
                     if self._parse_errors >= 5:
                         LOG.error("Repeated malformed Arduino lines; commanding safe stop")
                         self.stop()

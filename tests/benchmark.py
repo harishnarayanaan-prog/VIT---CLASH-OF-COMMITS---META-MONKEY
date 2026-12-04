@@ -5,6 +5,7 @@ Measures p50/p95/p99 latency, process CPU/RSS memory, and lateral centroid sweep
 on synthetic frames and recorded sample fixtures. Note: physical robot loop throughput is
 bounded by the 30 FPS USB webcam capture cadence (33.3 ms/frame).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -130,11 +131,20 @@ def main() -> None:
     all_modes_ok = all(bool(r["mode_match"]) for r in acc_rows)
 
     print(f"SYNTHETIC_COMPUTE_BENCHMARK (iterations={args.iterations}, cpu_util={cpu_pct:.1f}%)")
-    print(f"VISION_ROI_MS: p50={vis['p50_ms']:.3f} | p95={vis['p95_ms']:.3f} | p99={vis['p99_ms']:.3f} | mean={vis['mean_ms']:.3f}")
-    print(f"HUD_JPEG_MS:   p50={hud['p50_ms']:.3f} | p95={hud['p95_ms']:.3f} | p99={hud['p99_ms']:.3f} | mean={hud['mean_ms']:.3f}")
+    print(
+        f"VISION_ROI_MS: p50={vis['p50_ms']:.3f} | p95={vis['p95_ms']:.3f} | "
+        f"p99={vis['p99_ms']:.3f} | mean={vis['mean_ms']:.3f}"
+    )
+    print(
+        f"HUD_JPEG_MS:   p50={hud['p50_ms']:.3f} | p95={hud['p95_ms']:.3f} | "
+        f"p99={hud['p99_ms']:.3f} | mean={hud['mean_ms']:.3f}"
+    )
     combined = vis["mean_ms"] + hud["mean_ms"]
     print(f"BUDGET_SHARE_AT_30FPS: {100.0 * combined / 33.33:.2f}% of 33.33 ms frame budget")
-    print(f"OFFSET_SWEEP: detected={all_found} | modes_exact={all_modes_ok} | max_centroid_err={max_abs_err:.2f} px")
+    print(
+        f"OFFSET_SWEEP: detected={all_found} | modes_exact={all_modes_ok} | "
+        f"max_centroid_err={max_abs_err:.2f} px"
+    )
 
     assert all_found
     assert all_modes_ok

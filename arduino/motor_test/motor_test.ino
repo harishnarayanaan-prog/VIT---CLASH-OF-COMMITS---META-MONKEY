@@ -1,4 +1,7 @@
-// 4WD Motor & polarity test. Pins: ENA=5 IN1=7 IN2=8 IN3=9 IN4=10 ENB=6
+// 4WD Motor & Polarity Verification Sketch (115200 baud Serial Monitor output)
+// Wiring: ENA=D5, ENB=D6, IN1=D7, IN2=D8, IN3=D9, IN4=D10
+// Safety: Elevate the chassis off the floor before flashing; cycles left/right pairs
+//         and all 4 wheels at PWM 180 without ultrasonic obstacle sensing.
 #define ENA 5
 #define IN1 7
 #define IN2 8

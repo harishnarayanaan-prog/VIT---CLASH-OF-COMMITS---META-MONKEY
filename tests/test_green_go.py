@@ -1,4 +1,5 @@
 """Automated unit, property-fuzzing, config, security, and HUD server tests."""
+
 from __future__ import annotations
 
 import json
@@ -59,16 +60,27 @@ class VisionAndControlTests(unittest.TestCase):
 
         self.assertEqual(validate_camera_source("0"), 0)
         self.assertEqual(validate_camera_source("/dev/video0"), "/dev/video0")
-        self.assertEqual(validate_camera_source("http://127.0.0.1:8080/mjpg"), "http://127.0.0.1:8080/mjpg")
-        for bad_cam in ("", "99", "../evil.avi", "http://evil.example/cam", "http://127.0.0.1:8080/?q=1", "/dev/video0;id"):
+        self.assertEqual(
+            validate_camera_source("http://127.0.0.1:8080/mjpg"), "http://127.0.0.1:8080/mjpg"
+        )
+        for bad_cam in (
+            "",
+            "99",
+            "../evil.avi",
+            "http://evil.example/cam",
+            "http://127.0.0.1:8080/?q=1",
+            "/dev/video0;id",
+        ):
             with self.assertRaises(ValueError):
                 validate_camera_source(bad_cam)
 
         with self.assertRaises(ValueError):
             start_hud_server(8080, host="0.0.0.0", token=None)  # noqa: S104
-        with mock.patch("robot.hud.ThreadingHTTPServer", side_effect=OSError("Address in use")):
-            with self.assertRaises(SystemExit):
-                start_hud_server(8080, host="127.0.0.1")
+        with (
+            mock.patch("robot.hud.ThreadingHTTPServer", side_effect=OSError("Address in use")),
+            self.assertRaises(SystemExit),
+        ):
+            start_hud_server(8080, host="127.0.0.1")
 
         self.assertEqual(validate_serial_port("auto"), "auto")
         self.assertEqual(validate_serial_port("/dev/ttyACM0"), "/dev/ttyACM0")
@@ -106,7 +118,9 @@ class VisionAndControlTests(unittest.TestCase):
         self.assertEqual(err_blank, 0.0)
 
         for bg in (120, 235):
-            found_c, err_c, _, conf = green_go.find_tape_detailed(make_tape_frame(green_go.W // 2, bg=bg))
+            found_c, err_c, _, conf = green_go.find_tape_detailed(
+                make_tape_frame(green_go.W // 2, bg=bg)
+            )
             self.assertTrue(found_c)
             self.assertLess(abs(err_c), 2.0)
             self.assertGreater(conf, 0.8)
@@ -134,7 +148,9 @@ class VisionAndControlTests(unittest.TestCase):
         self.assertLess(abs(err), 3.0)
 
         tracker = VisionTracker()
-        found_nomask, err_nomask, mask_none, conf_nomask = tracker.detect(frame, copy_full_mask=False)
+        found_nomask, err_nomask, mask_none, conf_nomask = tracker.detect(
+            frame, copy_full_mask=False
+        )
         self.assertTrue(found_nomask)
         self.assertIsNone(mask_none)
         self.assertLess(abs(err_nomask), 3.0)
@@ -241,21 +257,29 @@ class VisionAndControlTests(unittest.TestCase):
                 self.assertEqual(data["dist_cm"], 85)
                 self.assertEqual(data["fault"], "OK")
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/?token={test_tok}", timeout=3) as resp:  # noqa: S310
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/?token={test_tok}", timeout=3
+            ) as resp:  # noqa: S310
                 self.assertEqual(resp.status, 200)
                 self.assertIn("style-src 'self'", resp.headers.get("Content-Security-Policy", ""))
                 self.assertIn("/stream", resp.read().decode("utf-8"))
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/hud.css?token={test_tok}", timeout=3) as resp:  # noqa: S310
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/hud.css?token={test_tok}", timeout=3
+            ) as resp:  # noqa: S310
                 self.assertEqual(resp.status, 200)
                 self.assertIn("max-width:960px", resp.read().decode("utf-8"))
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/stream?token={test_tok}", timeout=3) as resp:  # noqa: S310
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/stream?token={test_tok}", timeout=3
+            ) as resp:  # noqa: S310
                 chunk = resp.read(4096)
                 self.assertIn(b"Content-Type: image/jpeg", chunk)
                 self.assertIn(b"\xff\xd8", chunk)
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/status.json?token={test_tok}", timeout=3) as resp:  # noqa: S310
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/status.json?token={test_tok}", timeout=3
+            ) as resp:  # noqa: S310
                 self.assertEqual(resp.status, 200)
                 self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
 
@@ -277,13 +301,17 @@ class VisionAndControlTests(unittest.TestCase):
             self.assertEqual(m405.exception.code, 405)
 
             with self.assertRaises(urllib.error.HTTPError) as ctx:
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/unknown?token={test_tok}", timeout=3)  # noqa: S310
+                urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/unknown?token={test_tok}", timeout=3
+                )  # noqa: S310
             self.assertEqual(ctx.exception.code, 404)
 
-            # Rate-limit check when IP connection table is above cap (deterministic across thread exit)
+            # Rate-limit check when IP connection table is above cap
             green_go.Handler._ip_conns["127.0.0.1"] = 99
             with self.assertRaises(urllib.error.HTTPError) as rl:
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/status.json?token={test_tok}", timeout=3)  # noqa: S310
+                urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/status.json?token={test_tok}", timeout=3
+                )  # noqa: S310
             self.assertEqual(rl.exception.code, 429)
         finally:
             green_go.Handler._ip_conns.clear()
@@ -298,8 +326,10 @@ class VisionAndControlTests(unittest.TestCase):
         fake_ser.read.return_value = b"D,14,FAULT_OBSTACLE\r\n"
         fake_serial_mod = types.SimpleNamespace(Serial=mock.MagicMock(return_value=fake_ser))
 
-        with mock.patch.object(serial_link, "serial", fake_serial_mod), \
-             mock.patch.object(serial_link.time, "sleep", return_value=None):
+        with (
+            mock.patch.object(serial_link, "serial", fake_serial_mod),
+            mock.patch.object(serial_link.time, "sleep", return_value=None),
+        ):
             uno = green_go.Uno(port="/dev/ttyACM0")
             fake_ser.write.assert_any_call(b"P\n")
             uno.move(40, 260, 150)
@@ -328,8 +358,10 @@ class VisionAndControlTests(unittest.TestCase):
         bad_ser = mock.MagicMock()
         bad_ser.readline.return_value = b""
         bad_mod = types.SimpleNamespace(Serial=mock.MagicMock(return_value=bad_ser))
-        with mock.patch.object(serial_link, "serial", bad_mod), \
-             mock.patch.object(serial_link.time, "sleep", return_value=None):
+        with (
+            mock.patch.object(serial_link, "serial", bad_mod),
+            mock.patch.object(serial_link.time, "sleep", return_value=None),
+        ):
             with self.assertRaises(SystemExit):
                 green_go.Uno(port="/dev/ttyACM0")
             bad_ser.close.assert_called_once()
@@ -340,8 +372,10 @@ class VisionAndControlTests(unittest.TestCase):
         split_ser.in_waiting = 16
         split_ser.read.side_effect = [b"D,1", b"85,OK\r\n"]
         split_mod = types.SimpleNamespace(Serial=mock.MagicMock(return_value=split_ser))
-        with mock.patch.object(serial_link, "serial", split_mod), \
-             mock.patch.object(serial_link.time, "sleep", return_value=None):
+        with (
+            mock.patch.object(serial_link, "serial", split_mod),
+            mock.patch.object(serial_link.time, "sleep", return_value=None),
+        ):
             uno = green_go.Uno(port="/dev/ttyACM0")
             uno.poll()
             self.assertEqual(uno.dist, 200)
@@ -355,8 +389,10 @@ class VisionAndControlTests(unittest.TestCase):
         bad_line_ser.in_waiting = 64
         bad_line_ser.read.return_value = b"GARBAGE\n" * 6
         bad_line_mod = types.SimpleNamespace(Serial=mock.MagicMock(return_value=bad_line_ser))
-        with mock.patch.object(serial_link, "serial", bad_line_mod), \
-             mock.patch.object(serial_link.time, "sleep", return_value=None):
+        with (
+            mock.patch.object(serial_link, "serial", bad_line_mod),
+            mock.patch.object(serial_link.time, "sleep", return_value=None),
+        ):
             uno = green_go.Uno(port="/dev/ttyACM0")
             uno.poll()
             self.assertEqual(uno.fault_state, "SERIAL_PARSE_ERROR")
@@ -408,18 +444,18 @@ class VisionAndControlTests(unittest.TestCase):
             def __init__(self) -> None:
                 self.idx = 0
                 self.seq: list[tuple[np.ndarray | None, float]] = [
-                    (None, 0.0),                        # NO FRAME
-                    (f_center, 100.0),                  # green_count=1 -> NO GREEN
-                    (f_center, 100.03),                 # green_count=2 -> ON TAPE FORWARD
-                    (f_blank, 100.06),                  # miss_streak=1 -> LINE GAP HOLD
-                    (f_center, 100.09),                 # green_count=3 -> ON TAPE FORWARD
-                    (f_right, 100.12),                  # OFF CENTRE -> RECENTRE
-                    (f_right, 100.15),                  # NUDGE
-                    (f_center, 100.18),                 # CENTRED - RESUMING
-                    (f_center, 100.21),                 # OBSTACLE (dist=10)
-                    (f_center, 100.24),                 # SENSOR FAULT (dist=-1)
-                    (f_center, 100.27),                 # ARDUINO FAULT_OBSTACLE
-                    (f_center, 100.30),                 # SERIAL DISCONNECTED
+                    (None, 0.0),  # NO FRAME
+                    (f_center, 100.0),  # green_count=1 -> NO GREEN
+                    (f_center, 100.03),  # green_count=2 -> ON TAPE FORWARD
+                    (f_blank, 100.06),  # miss_streak=1 -> LINE GAP HOLD
+                    (f_center, 100.09),  # green_count=3 -> ON TAPE FORWARD
+                    (f_right, 100.12),  # OFF CENTRE -> RECENTRE
+                    (f_right, 100.15),  # NUDGE
+                    (f_center, 100.18),  # CENTRED - RESUMING
+                    (f_center, 100.21),  # OBSTACLE (dist=10)
+                    (f_center, 100.24),  # SENSOR FAULT (dist=-1)
+                    (f_center, 100.27),  # ARDUINO FAULT_OBSTACLE
+                    (f_center, 100.30),  # SERIAL DISCONNECTED
                 ]
 
             def read(self) -> tuple[np.ndarray | None, float]:
@@ -450,8 +486,12 @@ class VisionAndControlTests(unittest.TestCase):
         cam = FakeCam()
         uno = FakeUno()
 
-        with mock.patch("robot.main.time.sleep", return_value=None), \
-             mock.patch("robot.main.time.monotonic", side_effect=[100.0 + i * 0.03 for i in range(40)]):
+        with (
+            mock.patch("robot.main.time.sleep", return_value=None),
+            mock.patch(
+                "robot.main.time.monotonic", side_effect=[100.0 + i * 0.03 for i in range(40)]
+            ),
+        ):
             run_loop(cam, uno, tracker, pid, cfg, max_iterations=8)
             self.assertGreaterEqual(len(uno.moves), 2)
             self.assertGreaterEqual(uno.stops, 2)
@@ -479,16 +519,20 @@ class VisionAndControlTests(unittest.TestCase):
                 return f_center, 100.0
 
         stale_uno = FakeUno()
-        with mock.patch("robot.main.time.sleep", return_value=None), \
-             mock.patch("robot.main.time.monotonic", side_effect=[100.6, 100.7]):
+        with (
+            mock.patch("robot.main.time.sleep", return_value=None),
+            mock.patch("robot.main.time.monotonic", side_effect=[100.6, 100.7]),
+        ):
             run_loop(StaleCam(), stale_uno, tracker, pid, cfg, max_iterations=1)
             self.assertIn("NO FRAME", STATE["status"])
             self.assertGreaterEqual(stale_uno.stops, 1)
 
         # Exercise main() wiring and KeyboardInterrupt clean shutdown
-        with mock.patch("robot.main.Cam", return_value=cam), \
-             mock.patch("robot.main.run_loop", side_effect=KeyboardInterrupt), \
-             mock.patch("robot.main.start_hud_server") as mock_srv:
+        with (
+            mock.patch("robot.main.Cam", return_value=cam),
+            mock.patch("robot.main.run_loop", side_effect=KeyboardInterrupt),
+            mock.patch("robot.main.start_hud_server") as mock_srv,
+        ):
             cam.close = mock.MagicMock()  # type: ignore[attr-defined]
             green_go.main(["--dry-run", "--web", "18123"])
             mock_srv.assert_called_once()
