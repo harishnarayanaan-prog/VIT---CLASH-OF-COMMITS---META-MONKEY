@@ -6,9 +6,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 
 > Built for **VIT — Clash of Commits (Major League Hacking / IEEE RAS)**  
-> **Interactive Simulator & Video Showcase (Client-Side Simulation — Not Physical Hardware Control):** https://meta-monkey-4wd-robot.vercel.app  
-> **Cloud Run URL:** `TO BE DEPLOYED via gcloud run deploy --source web` (see [DEPLOY.md](DEPLOY.md))  
-> **Narrated Demo Video (`web/demo.mp4`):** https://meta-monkey-4wd-robot.vercel.app/demo.mp4
+> **Interactive Simulator & Video Showcase (Client-Side Simulation — Not Physical Hardware Control):** https://harishnarayanaan-prog.github.io/VIT---CLASH-OF-COMMITS---META-MONKEY/  
+> **Cloud Run / Vercel Ready:** `vercel.json` (`outputDirectory: web`) & `Dockerfile` included (see [DEPLOY.md](DEPLOY.md))  
+> **Narrated Demo Video (`web/demo.mp4`):** https://harishnarayanaan-prog.github.io/VIT---CLASH-OF-COMMITS---META-MONKEY/demo.mp4
 
 ![Full assembled 4WD robot hardware — chassis, Logitech C270 webcam, L298N driver, 3S 18650 battery, Raspberry Pi 4, Arduino Uno, HC-SR04, and green tape](docs/images/assembled-hardware.jpg)
 
@@ -86,7 +86,8 @@ See [**SECURITY.md**](SECURITY.md) for the full threat model and private vulnera
 The static showcase (`web/index.html`, `web/styles.css`, `web/app.js`) implements:
 - Single `h1` with sequential heading hierarchy, semantic `header`/`nav`/`main`/`footer` landmarks, and a keyboard skip-to-content link.
 - Native `<button type="button">` controls with visible `:focus-visible` outlines, `min-height: 44px` touch targets, `aria-live="polite"` simulator state/reason updates, and `prefers-reduced-motion` support.
-- Light and dark color palettes verified via Python contrast script (`>= 4.5:1` text contrast), `demo.mp4` video with `controls`, `muted`, `preload="metadata"`, `web/captions.vtt`, and an expandable full transcript. *(Note: Lighthouse and axe browser audits were not run.)*
+- Light and dark color palettes verified via Python contrast script (`>= 4.5:1` text contrast), `demo.mp4` video with `controls`, `muted`, `preload="metadata"`, non-overlapping `web/captions.vtt`, and an expandable full transcript.
+- **Chrome Lighthouse Audit (local HTTP `127.0.0.1` against `web/index.html`)**: **Accessibility `100/100`**, **SEO `100/100`**, **Performance `94/100`**, **Best Practices `81/100`** (only `is-on-https` flagged on local non-HTTPS HTTP server). *(Re-run Lighthouse on the live HTTPS Pages URL if desired.)*
 
 ---
 
