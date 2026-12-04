@@ -295,6 +295,31 @@ class VisionAndControlTests(unittest.TestCase):
             uno.close()
             fake_ser.close.assert_called_once()
 
+    def test_uno_handshake_failure_and_split_line_buffering(self) -> None:
+        # SER-1: Missing PONG must fail closed with SystemExit and close port
+        bad_ser = mock.MagicMock()
+        bad_ser.readline.return_value = b""
+        bad_mod = types.SimpleNamespace(Serial=mock.MagicMock(return_value=bad_ser))
+        with mock.patch.object(serial_link, "serial", bad_mod), \
+             mock.patch.object(serial_link.time, "sleep", return_value=None):
+            with self.assertRaises(SystemExit):
+                green_go.Uno(port="/dev/ttyACM0")
+            bad_ser.close.assert_called_once()
+
+        # SER-2: Split 'D,185,OK\r\n' across two reads must not misparse 'D,1' as dist=1 cm
+        split_ser = mock.MagicMock()
+        split_ser.readline.return_value = b"PONG\n"
+        split_ser.in_waiting = 16
+        split_ser.read.side_effect = [b"D,1", b"85,OK\r\n"]
+        split_mod = types.SimpleNamespace(Serial=mock.MagicMock(return_value=split_ser))
+        with mock.patch.object(serial_link, "serial", split_mod), \
+             mock.patch.object(serial_link.time, "sleep", return_value=None):
+            uno = green_go.Uno(port="/dev/ttyACM0")
+            uno.poll()
+            self.assertEqual(uno.dist, 200)
+            uno.poll()
+            self.assertEqual(uno.dist, 185)
+
     def test_parse_args_and_cam_reads_video_file(self) -> None:
         args = green_go.parse_args(["--dry-run", "--web", "9090", "--hud-token", "abc"])
         self.assertTrue(args.dry_run)

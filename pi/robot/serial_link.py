@@ -56,15 +56,29 @@ class Uno:
         if not ports:
             sys.exit("Arduino not found. Check the USB cable (or run with --dry-run for vision testing).")
         self.cfg = cfg
-        self.ser: Any = serial.Serial(ports[0], 115200, timeout=0.02)
+        self.ser: Any = serial.Serial(ports[0], 115200, timeout=0.05)
         time.sleep(2.2)
         self.ser.reset_input_buffer()
-        self.ser.write(b"P\n")
-        reply = self.ser.readline().decode(errors="ignore").strip()
+        reply = ""
+        for attempt in range(3):
+            self.ser.write(b"P\n")
+            reply = self.ser.readline().decode(errors="ignore").strip()
+            if reply == "PONG":
+                break
+            LOG.warning("Arduino %s handshake attempt %d got %r", ports[0], attempt + 1, reply)
+            time.sleep(0.1)
+        if reply != "PONG":
+            try:
+                self.ser.close()
+            except OSError:
+                pass
+            sys.exit(f"Arduino handshake failed on {ports[0]} (expected PONG, got {reply!r}).")
         LOG.info("Arduino %s handshake reply: %s", ports[0], reply)
         self.dist = 200
         self.fault_state = "OK"
         self.connected = True
+        self._rx_buf = ""
+        self._parse_errors = 0
 
     def _safe_write(self, payload: bytes) -> bool:
         if not self.connected:
@@ -116,8 +130,23 @@ class Uno:
         try:
             n_bytes = max(200, int(getattr(self.ser, "in_waiting", 0)))
             raw = self.ser.read(n_bytes).decode(errors="ignore")
-            for line in raw.splitlines():
-                dist_val, state_val = parse_uno_line(line)
+            if raw:
+                self._rx_buf = (self._rx_buf + raw)[-256:]
+            while "\n" in self._rx_buf:
+                line, self._rx_buf = self._rx_buf.split("\n", 1)
+                clean = line.strip()
+                if not clean:
+                    continue
+                dist_val, state_val = parse_uno_line(clean)
+                if dist_val is None and state_val is None:
+                    self._parse_errors += 1
+                    LOG.warning("Ignoring malformed Arduino line (%d): %r", self._parse_errors, clean[:64])
+                    if self._parse_errors >= 5:
+                        LOG.error("Repeated malformed Arduino lines; commanding safe stop")
+                        self.stop()
+                        self.fault_state = "SERIAL_PARSE_ERROR"
+                else:
+                    self._parse_errors = 0
                 if dist_val is not None:
                     self.dist = dist_val
                 if state_val is not None:
