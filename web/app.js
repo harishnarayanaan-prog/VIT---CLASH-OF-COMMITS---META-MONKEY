@@ -36,6 +36,7 @@ const distOut = document.getElementById("distReadout");
 const simErr = document.getElementById("simErr");
 const simConf = document.getElementById("simConf");
 const simState = document.getElementById("simState");
+const simReason = document.getElementById("simReason");
 const simFault = document.getElementById("simFault");
 const simSerial = document.getElementById("simSerial");
 const simPwm = document.getElementById("simPwm");
@@ -134,17 +135,19 @@ function applyFsmAndHud(found, err, dist, conf) {
     latchedFault = "FAULT_OBSTACLE";
   }
 
-  let status, serialCmd, cls = "ok";
+  let status, reason, serialCmd, cls = "ok";
   if (latchedFault !== "OK") {
     fsmMode = "GO";
     prevL = 0; prevR = 0;
     status = `LATCHED ${latchedFault} - RESET (R) REQUIRED`;
+    reason = `STOP: ultrasonic ${dist} cm < ${STOP_CM} cm (latched)`;
     serialCmd = "ERR,LATCHED," + latchedFault;
     cls = "danger";
   } else if (!found) {
     fsmMode = "GO";
     prevL = 0; prevR = 0;
     status = "NO GREEN - STOPPED";
+    reason = "STOP: green tape not detected";
     serialCmd = "S";
     cls = "danger";
   } else if (fsmMode === "GO") {
@@ -152,6 +155,7 @@ function applyFsmAndHud(found, err, dist, conf) {
       fsmMode = "RECENTRE";
       prevL = 0; prevR = 0;
       status = `OFF CENTRE error=${err >= 0 ? "+" : ""}${Math.round(err)} - STOP`;
+      reason = `RECENTRE: |error| ${Math.abs(Math.round(err))} px > ${OUT_TOL} px`;
       serialCmd = "S";
       cls = "warn";
     } else {
@@ -159,6 +163,7 @@ function applyFsmAndHud(found, err, dist, conf) {
       prevL = rampPwm(prevL, FORWARD_PWM + corr);
       prevR = rampPwm(prevR, FORWARD_PWM - corr);
       status = `ON TAPE - FORWARD error=${err >= 0 ? "+" : ""}${Math.round(err)}`;
+      reason = `FOLLOW: error ${err >= 0 ? "+" : ""}${Math.round(err)} px (conf ${conf.toFixed(2)})`;
       serialCmd = `M,${prevL},${prevR},200`;
       cls = "ok";
     }
@@ -169,6 +174,7 @@ function applyFsmAndHud(found, err, dist, conf) {
       prevL = rampPwm(prevL, FORWARD_PWM + corr);
       prevR = rampPwm(prevR, FORWARD_PWM - corr);
       status = `CENTRED error=${err >= 0 ? "+" : ""}${Math.round(err)} - RESUMING`;
+      reason = `RESUME: error ${err >= 0 ? "+" : ""}${Math.round(err)} px <= ${IN_TOL} px`;
       serialCmd = `M,${prevL},${prevR},200`;
       cls = "ok";
     } else {
@@ -177,6 +183,7 @@ function applyFsmAndHud(found, err, dist, conf) {
       prevL = PIVOT_PWM * d;
       prevR = -PIVOT_PWM * d;
       status = `NUDGE error=${err >= 0 ? "+" : ""}${Math.round(err)} ${d > 0 ? "right" : "left"}`;
+      reason = `RECENTRE: nudge ${d > 0 ? "right" : "left"} (${ms} ms)`;
       serialCmd = `M,${prevL},${prevR},${ms}`;
       cls = "warn";
     }
@@ -196,6 +203,7 @@ function applyFsmAndHud(found, err, dist, conf) {
   simConf.textContent = conf.toFixed(2);
   simState.textContent = icon + status;
   simState.className = cls;
+  if (simReason) simReason.textContent = reason;
   simFault.textContent = latchedFault === "OK" ? "✓ OK" : `⛔ ${latchedFault}`;
   simFault.className = latchedFault === "OK" ? "ok" : "danger";
   simSerial.textContent = serialCmd;

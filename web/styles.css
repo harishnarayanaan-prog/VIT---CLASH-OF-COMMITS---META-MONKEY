@@ -18,6 +18,8 @@
     --muted: #334155;
     --accent: #047857;
     --accent-bright: #065f46;
+    --warn: #b45309;
+    --danger: #b91c1c;
   }
   .topbar { background: rgba(248, 250, 252, 0.92); }
   .chip, .btn-small { background: #e2e8f0; color: #0f172a; }
@@ -142,7 +144,7 @@ h3 { margin: 0 0 0.8rem; font-size: 1.08rem; }
 
 .card {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 12px; padding: 1.15rem;
+  border-radius: 12px; padding: 1.15rem; min-width: 0; overflow-x: auto;
 }
 
 .sim-grid { display: grid; grid-template-columns: 0.95fr 1.35fr; gap: 1.25rem; align-items: stretch; }
