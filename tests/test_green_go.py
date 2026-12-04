@@ -577,9 +577,98 @@ class GoldenMasterTests(unittest.TestCase):
             self.assertEqual(found, case["found"], case["name"])
             self.assertAlmostEqual(err, case["err"], places=5, msg=case["name"])
             self.assertAlmostEqual(conf, case["conf"], places=2, msg=case["name"])
-            self.assertEqual(mode, case["mode"], case["name"])
-            self.assertEqual(list(act) if act else None, case["action"], case["name"])
-            self.assertEqual(status, case["status"], case["name"])
+            self.assertEqual(mode, case["mode"], msg=case["name"])
+            self.assertEqual(list(act) if act else None, case["action"], msg=case["name"])
+            self.assertEqual(status, case["status"], msg=case["name"])
+
+
+class SmartDecisionAndFeaturesTests(unittest.TestCase):
+    def test_decision_explainable_and_optin_flags(self) -> None:
+        cfg = RobotConfig()
+        base_ctx = green_go.DecisionContext(
+            connected=True,
+            fault_state="OK",
+            frame_valid=True,
+            frame_age_s=0.03,
+            green_count=3,
+            found=True,
+            error_px=10.0,
+            confidence=0.95,
+            dist_cm=40,
+            filtered_dist_cm=40,
+            mode="GO",
+            recentre_elapsed_s=0.0,
+            cfg=cfg,
+        )
+        d_norm = green_go.decide(base_ctx)
+        self.assertIn("FOLLOW", d_norm.reason)
+        self.assertAlmostEqual(d_norm.left, cfg.forward_pwm + cfg.pid.kp * 10.0)
+
+        # F4: Approach slowdown scales forward speed between 60 cm and 20 cm
+        slow_ctx = green_go.DecisionContext(**{**base_ctx.__dict__, "approach_slowdown": True})
+        d_slow = green_go.decide(slow_ctx)
+        self.assertIn("SLOWDOWN", d_slow.reason)
+        self.assertLess(d_slow.left, d_norm.left)
+
+        # F5: Opt-in line-lost recovery turns toward last known error sign
+        rec_ctx = green_go.DecisionContext(
+            **{
+                **base_ctx.__dict__,
+                "found": False,
+                "green_count": 0,
+                "last_known_err": -45.0,
+                "recover_lost": True,
+                "recover_elapsed_s": 0.4,
+            }
+        )
+        d_rec = green_go.decide(rec_ctx)
+        self.assertEqual(d_rec.next_mode, "RECOVER")
+        self.assertLess(d_rec.left, 0)
+        self.assertGreater(d_rec.right, 0)
+        self.assertIn("turning left", d_rec.reason)
+
+    def test_ultrasonic_filter_and_lighting_warning(self) -> None:
+        filt = green_go.UltrasonicFilter(window=5, stop_cm=20, hysteresis_cm=3)
+        for v in (100, 12, 95, 90, 92):
+            med = filt.update(v)
+        self.assertEqual(med, 92)
+        self.assertFalse(filt.blocked)
+        for v in (15, 16, 17):
+            filt.update(v)
+        self.assertTrue(filt.blocked)
+        # Hysteresis keeps blocked=True at 21 cm until >= 23 cm
+        for _ in range(5):
+            filt.update(21)
+        self.assertTrue(filt.blocked)
+        for _ in range(5):
+            filt.update(24)
+        self.assertFalse(filt.blocked)
+        self.assertEqual(filt.update(-1), -1)
+        self.assertTrue(filt.blocked)
+
+        # F6: Lighting-quality warning on dark frame (warning only)
+        tracker = VisionTracker()
+        dark = make_tape_frame(None, bg=10)
+        found, _, _, _ = tracker.detect(dark)
+        self.assertFalse(found)
+        self.assertEqual(tracker.last_lighting_warning, "LOW CONFIDENCE")
+
+    def test_pid_lpf_and_calibrate_hsv_tool(self) -> None:
+        pid = PidController(kp=0.3, ki=0.05, kd=0.1, integral_limit=5.0, deriv_alpha=0.5)
+        u1 = pid.update(20.0, dt=0.1)
+        u2 = pid.update(10.0, dt=0.1)  # Error shrinking -> negative derivative
+        self.assertLess(u2, u1)
+        pid.reset()
+        self.assertEqual(pid.filtered_deriv, 0.0)
+
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        import calibrate_hsv
+
+        tape_img = make_tape_frame(160, bg=220)
+        bg_img = make_tape_frame(None, bg=220)
+        bounds = calibrate_hsv.suggest_hsv_bounds(tape_img, bg_img, roi=(146, 90, 29, 150))
+        self.assertLessEqual(bounds["green_lo"][0], 60)
+        self.assertGreaterEqual(bounds["green_hi"][0], 60)
 
 
 if __name__ == "__main__":

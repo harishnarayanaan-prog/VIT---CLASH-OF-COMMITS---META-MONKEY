@@ -43,20 +43,30 @@ def ramp_pwm(
 
 
 class PidController:
-    """Discrete PID controller with anti-windup integral clamping."""
+    """Discrete PID controller with anti-windup integral clamp and low-pass derivative."""
 
-    def __init__(self, kp: float, ki: float, kd: float, integral_limit: float = 180.0) -> None:
+    def __init__(
+        self,
+        kp: float,
+        ki: float,
+        kd: float,
+        integral_limit: float = 180.0,
+        deriv_alpha: float = 0.4,
+    ) -> None:
         self.kp = float(kp)
         self.ki = float(ki)
         self.kd = float(kd)
         self.integral_limit = float(integral_limit)
+        self.deriv_alpha = max(0.05, min(1.0, float(deriv_alpha)))
         self.integral = 0.0
         self.prev_err: float | None = None
+        self.filtered_deriv = 0.0
 
     def reset(self) -> None:
         """Reset integral accumulator and derivative history."""
         self.integral = 0.0
         self.prev_err = None
+        self.filtered_deriv = 0.0
 
     def update(self, err: float, dt: float = 0.033) -> float:
         """Compute PID steering correction for current lateral error."""
@@ -65,9 +75,12 @@ class PidController:
             -self.integral_limit,
             min(self.integral_limit, self.integral + err * clamped_dt),
         )
-        deriv = 0.0 if self.prev_err is None else (err - self.prev_err) / clamped_dt
+        raw_deriv = 0.0 if self.prev_err is None else (err - self.prev_err) / clamped_dt
+        self.filtered_deriv = (
+            1.0 - self.deriv_alpha
+        ) * self.filtered_deriv + self.deriv_alpha * raw_deriv
         self.prev_err = err
-        return self.kp * err + self.ki * self.integral + self.kd * deriv
+        return self.kp * err + self.ki * self.integral + self.kd * self.filtered_deriv
 
 
 def step_fsm(

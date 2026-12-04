@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Entrypoint wrapper for the modular pi/robot package."""
+
 from __future__ import annotations
 
 import pathlib
@@ -11,6 +12,7 @@ if str(_PI_DIR) not in sys.path:
 
 from robot.config import RobotConfig, load_config, validate_camera_source, validate_serial_port  # noqa: E402
 from robot.control import PidController, clamp_pwm, ramp_pwm, step_fsm  # noqa: E402
+from robot.decision import Decision, DecisionContext, UltrasonicFilter, decide  # noqa: E402
 from robot.hud import STATE  # noqa: E402
 from robot.hud import HudHandler as Handler  # noqa: E402
 from robot.hud import render_hud_jpeg as render  # noqa: E402
@@ -37,15 +39,19 @@ CMD_MS = _DEFAULT_CFG.cmd_ms
 
 __all__ = [
     "Cam",
+    "Decision",
+    "DecisionContext",
     "DummyUno",
     "Handler",
     "PidController",
     "RobotConfig",
     "STATE",
+    "UltrasonicFilter",
     "Uno",
     "VisionTracker",
     "band_cx",
     "clamp_pwm",
+    "decide",
     "find_tape",
     "find_tape_detailed",
     "load_config",

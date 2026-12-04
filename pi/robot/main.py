@@ -16,7 +16,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from robot.config import RobotConfig, load_config, validate_camera_source
-from robot.control import PidController, ramp_pwm, step_fsm
+from robot.control import PidController, ramp_pwm
+from robot.decision import DecisionContext, UltrasonicFilter, decide
 from robot.hud import HudHandler, start_hud_server, update_state
 from robot.serial_link import DummyUno, Uno
 from robot.vision import VisionTracker
@@ -107,6 +108,31 @@ def parse_args(
         help="Optional Bearer/query auth token for HTTP HUD",
     )
     ap.add_argument(
+        "--controller",
+        choices=["p", "pid"],
+        default="p",
+        help="Steering controller mode: proportional 'p' (default) or 'pid'",
+    )
+    ap.add_argument("--kp", type=float, default=None, help="Override proportional gain Kp")
+    ap.add_argument("--ki", type=float, default=None, help="Override integral gain Ki")
+    ap.add_argument("--kd", type=float, default=None, help="Override derivative gain Kd")
+    ap.add_argument(
+        "--approach-slowdown",
+        action="store_true",
+        help="Linearly slow down forward speed between 60 cm and 20 cm",
+    )
+    ap.add_argument(
+        "--recover-lost",
+        action="store_true",
+        help="Briefly turn toward last known error side when line is lost",
+    )
+    ap.add_argument(
+        "--sonar-window",
+        type=int,
+        default=5,
+        help="Median filter window for Pi-side ultrasonic display/slowdown (default: 5)",
+    )
+    ap.add_argument(
         "--log-level",
         default="INFO",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
@@ -128,15 +154,22 @@ def run_loop(
     pid: PidController,
     cfg: RobotConfig,
     max_iterations: int | None = None,
+    controller_mode: str = "p",
+    approach_slowdown: bool = False,
+    recover_lost: bool = False,
+    sonar_window: int = 5,
 ) -> None:
     """Run main vision-to-serial safety control loop (optionally bounded for tests)."""
     mode, recentre_start = "GO", 0.0
     green_count, miss_streak, last_stamp = 0, 0, 0.0
+    last_known_err, recover_start = 0.0, 0.0
     prev_l, prev_r = 0, 0
     t_poll = t_print = 0.0
     status = "starting"
+    reason = ""
     last_tag = ""
     iters = 0
+    sonar_filter = UltrasonicFilter(window=sonar_window, stop_cm=cfg.stop_cm)
 
     read_if_new = getattr(cam, "read_if_new", None)
     last_good_stamp = 0.0
@@ -152,6 +185,7 @@ def run_loop(
         if now - t_poll > 0.12:
             uno.poll()
             t_poll = now
+        filtered_dist = sonar_filter.update(uno.dist)
         update_fields: dict[str, Any] = {
             "dist": uno.dist,
             "fault": uno.fault_state,
@@ -161,35 +195,41 @@ def run_loop(
             update_fields["frame"] = frame
         update_state(**update_fields)
 
-        if not uno.connected:
-            prev_l = prev_r = 0
-            green_count = 0
-            mode = "GO"
-            pid.reset()
-            status = "SERIAL DISCONNECTED - STOPPED"
-        elif uno.fault_state != "OK":
-            uno.stop()
-            prev_l = prev_r = 0
-            green_count = 0
-            mode = "GO"
-            pid.reset()
-            status = f"ARDUINO {uno.fault_state} - LATCHED STOP"
-        elif frame is None or now - last_good_stamp > cfg.frame_timeout_s:
-            uno.stop()
-            prev_l = prev_r = 0
-            green_count = 0
-            mode = "GO"
-            pid.reset()
-            status = "NO FRAME from camera - STOPPED"
-        elif uno.dist < 0 or uno.dist < cfg.stop_cm:
-            uno.stop()
-            prev_l = prev_r = 0
-            green_count = 0
-            mode = "GO"
-            pid.reset()
-            status = (
-                "SENSOR FAULT - STOPPED" if uno.dist < 0 else f"OBSTACLE {uno.dist} cm - STOPPED"
+        frame_valid = frame is not None
+        frame_age = now - last_good_stamp if frame_valid else cfg.frame_timeout_s + 1.0
+        safety_tripped = (
+            not uno.connected
+            or uno.fault_state != "OK"
+            or not frame_valid
+            or frame_age > cfg.frame_timeout_s
+            or uno.dist < 0
+            or uno.dist < cfg.stop_cm
+        )
+        if safety_tripped:
+            dec = decide(
+                DecisionContext(
+                    connected=uno.connected,
+                    fault_state=uno.fault_state,
+                    frame_valid=frame_valid,
+                    frame_age_s=frame_age,
+                    green_count=green_count,
+                    found=False,
+                    error_px=0.0,
+                    confidence=0.0,
+                    dist_cm=uno.dist,
+                    filtered_dist_cm=filtered_dist,
+                    mode=mode,
+                    recentre_elapsed_s=0.0,
+                    cfg=cfg,
+                )
             )
+            if uno.connected:
+                uno.stop()
+            prev_l = prev_r = 0
+            green_count = 0
+            mode = "GO"
+            pid.reset()
+            status, reason = dec.status, dec.reason
         elif stamp == last_stamp:
             time.sleep(0.005)
             continue
@@ -199,53 +239,84 @@ def run_loop(
             found, err, mask, conf = tracker.detect(
                 frame, copy_full_mask=HudHandler.has_active_streams()
             )
-            update_state(mask=mask, err=err, confidence=conf)
+            light_warn = getattr(tracker, "last_lighting_warning", "")
+            update_state(mask=mask, err=err, confidence=conf, lighting_warning=light_warn)
 
             if found:
                 green_count += 1
                 miss_streak = 0
+                last_known_err = err
+                recover_start = 0.0
             else:
                 miss_streak += 1
                 if green_count >= 2 and miss_streak <= cfg.line_loss_grace_frames:
                     uno.stop()
                     prev_l = prev_r = 0
                     status = f"LINE GAP ({miss_streak}/{cfg.line_loss_grace_frames}) - HOLD"
-                    update_state(status=status, pwm_l=0, pwm_r=0)
+                    reason = "HOLD: brief line gap within grace window"
+                    update_state(status=status, reason=reason, pwm_l=0, pwm_r=0)
                     time.sleep(0.01)
                     continue
+                if green_count > 0 and recover_start == 0.0:
+                    recover_start = now
                 green_count = 0
 
             prev_mode = mode
-            steer_corr = pid.update(err, dt) if (mode == "GO" and green_count >= 2) else 0.0
-            if mode != "GO":
+            steer_corr: float | None = None
+            if controller_mode == "pid" and mode == "GO" and green_count >= 2:
+                steer_corr = pid.update(err, dt)
+            elif mode != "GO":
                 pid.reset()
-            mode, action, status, extra_sleep = step_fsm(
-                mode, green_count, err, now - recentre_start, steer_corr, cfg=cfg
+
+            rec_elapsed = (now - recover_start) if (not found and recover_start > 0.0) else 0.0
+            dec = decide(
+                DecisionContext(
+                    connected=uno.connected,
+                    fault_state=uno.fault_state,
+                    frame_valid=True,
+                    frame_age_s=frame_age,
+                    green_count=green_count,
+                    found=found,
+                    error_px=err,
+                    confidence=conf,
+                    dist_cm=uno.dist,
+                    filtered_dist_cm=filtered_dist,
+                    mode=mode,
+                    recentre_elapsed_s=now - recentre_start,
+                    steer_corr=steer_corr,
+                    last_known_err=last_known_err,
+                    recover_elapsed_s=rec_elapsed,
+                    approach_slowdown=approach_slowdown,
+                    recover_lost=recover_lost and recover_start > 0.0,
+                    cfg=cfg,
+                )
             )
+            mode = "GO" if dec.next_mode == "RECOVER" else dec.next_mode
+            status, reason = dec.status, dec.reason
             if prev_mode == "GO" and mode == "RECENTRE":
                 recentre_start = now
                 pid.reset()
 
-            if action is not None:
-                if action[0] == "STOP":
+            if dec.action is not None:
+                if dec.action[0] == "STOP":
                     uno.stop()
                     prev_l = prev_r = 0
                 else:
-                    prev_l = ramp_pwm(prev_l, action[1], cfg.max_pwm_step, cfg.min_pwm, cfg.max_pwm)
-                    prev_r = ramp_pwm(prev_r, action[2], cfg.max_pwm_step, cfg.min_pwm, cfg.max_pwm)
-                    uno.move(prev_l, prev_r, action[3])
-            update_state(pwm_l=prev_l, pwm_r=prev_r)
+                    prev_l = ramp_pwm(prev_l, dec.left, cfg.max_pwm_step, cfg.min_pwm, cfg.max_pwm)
+                    prev_r = ramp_pwm(prev_r, dec.right, cfg.max_pwm_step, cfg.min_pwm, cfg.max_pwm)
+                    uno.move(prev_l, prev_r, dec.ms)
+            update_state(pwm_l=prev_l, pwm_r=prev_r, reason=reason)
 
-            if extra_sleep > 0.0:
-                update_state(status=status)
-                LOG.info("%s  dist=%dcm", status, uno.dist)
-                time.sleep(extra_sleep)
+            if dec.extra_sleep_s > 0.0:
+                update_state(status=status, reason=reason)
+                LOG.info("%s (%s)  dist=%dcm", status, reason, uno.dist)
+                time.sleep(dec.extra_sleep_s)
                 continue
 
-        update_state(pwm_l=prev_l, pwm_r=prev_r, status=status)
+        update_state(pwm_l=prev_l, pwm_r=prev_r, status=status, reason=reason)
         tag = status.split(" error=")[0]
         if tag != last_tag or now - t_print > 0.3:
-            LOG.info("%s  dist=%dcm", status, uno.dist)
+            LOG.info("%s (%s)  dist=%dcm", status, reason, uno.dist)
             t_print = now
             last_tag = tag
         time.sleep(0.01)
@@ -264,7 +335,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     except ValueError as exc:
         sys.exit(str(exc))
 
-    pid = PidController(cfg.pid.kp, cfg.pid.ki, cfg.pid.kd, cfg.pid.integral_limit)
+    kp = cfg.pid.kp if args.kp is None else args.kp
+    ki = cfg.pid.ki if args.ki is None else args.ki
+    kd = cfg.pid.kd if args.kd is None else args.kd
+    pid = PidController(kp, ki, kd, cfg.pid.integral_limit)
     tracker = VisionTracker(cfg)
     uno: Uno | DummyUno = DummyUno() if args.dry_run else Uno(args.port, cfg=cfg)
     try:
@@ -274,9 +348,19 @@ def main(argv: Sequence[str] | None = None) -> None:
         raise
 
     srv = start_hud_server(args.web, host=args.host, token=args.token)
-    LOG.info("Controller running. Press Ctrl+C to stop.")
+    LOG.info("Controller running (mode=%s). Press Ctrl+C to stop.", args.controller)
     try:
-        run_loop(cam, uno, tracker, pid, cfg)
+        run_loop(
+            cam,
+            uno,
+            tracker,
+            pid,
+            cfg,
+            controller_mode=args.controller,
+            approach_slowdown=args.approach_slowdown,
+            recover_lost=args.recover_lost,
+            sonar_window=args.sonar_window,
+        )
     except KeyboardInterrupt:
         pass
     finally:

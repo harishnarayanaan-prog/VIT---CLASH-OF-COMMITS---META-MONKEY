@@ -29,6 +29,8 @@ class HudState(TypedDict):
     err: float
     confidence: float
     status: str
+    reason: str
+    lighting_warning: str
     dist: int
     fault: str
     pwm_l: int
@@ -42,6 +44,8 @@ STATE: HudState = {
     "err": 0.0,
     "confidence": 0.0,
     "status": "starting",
+    "reason": "",
+    "lighting_warning": "",
     "dist": -1,
     "fault": "OK",
     "pwm_l": 0,
@@ -101,7 +105,16 @@ def render_hud_jpeg(
         else np.zeros_like(left)
     )
     img = np.hstack([left, right])
-    cv2.putText(img, snap["status"][:58], (4, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 0), 1)
+    warn_txt = f" [{snap['lighting_warning']}]" if snap.get("lighting_warning") else ""
+    cv2.putText(
+        img,
+        (snap["status"] + warn_txt)[:58],
+        (4, 16),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.45,
+        (0, 255, 0),
+        1,
+    )
     cv2.putText(
         img,
         f"err={snap['err']:+.0f}px  conf={snap['confidence']:.2f}  "
@@ -259,6 +272,8 @@ class HudHandler(BaseHTTPRequestHandler):
                 payload = json.dumps(
                     {
                         "status": snap["status"],
+                        "reason": snap.get("reason", ""),
+                        "lighting_warning": snap.get("lighting_warning", ""),
                         "err": round(snap["err"], 2),
                         "confidence": snap["confidence"],
                         "dist_cm": snap["dist"],

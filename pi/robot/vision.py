@@ -1,4 +1,5 @@
 """ROI-optimized OpenCV HSV dual-band connected-component line detector."""
+
 from __future__ import annotations
 
 import cv2
@@ -54,6 +55,9 @@ class VisionTracker:
         self._mask_roi = np.empty((roi_h, self.cfg.width), dtype=np.uint8)
         self._morph_tmp = np.empty((roi_h, self.cfg.width), dtype=np.uint8)
         self._full_mask = np.zeros((self.cfg.height, self.cfg.width), dtype=np.uint8)
+        self.last_mean_v: float = 0.0
+        self.last_mask_ratio: float = 0.0
+        self.last_lighting_warning: str = ""
 
     def detect(
         self, frame: NDArray[np.uint8] | None, copy_full_mask: bool = True
@@ -71,7 +75,9 @@ class VisionTracker:
         cv2.cvtColor(self._blur_buf, cv2.COLOR_BGR2HSV, dst=self._hsv_buf)
         cv2.inRange(self._hsv_buf, self._lo, self._hi, dst=self._mask_roi)
         cv2.morphologyEx(self._mask_roi, cv2.MORPH_OPEN, self._kernel, dst=self._morph_tmp)
-        cv2.morphologyEx(self._morph_tmp, cv2.MORPH_CLOSE, self._kernel, dst=self._mask_roi, iterations=2)
+        cv2.morphologyEx(
+            self._morph_tmp, cv2.MORPH_CLOSE, self._kernel, dst=self._mask_roi, iterations=2
+        )
 
         out_mask: NDArray[np.uint8] | None = None
         if copy_full_mask:
@@ -79,6 +85,14 @@ class VisionTracker:
             out_mask = self._full_mask
 
         roi_nz = cv2.countNonZero(self._mask_roi)
+        mean_v = float(np.mean(self._hsv_buf[:, :, 2]))
+        mask_ratio = float(roi_nz) / max(1.0, float(self._mask_roi.size))
+        self.last_mean_v = mean_v
+        self.last_mask_ratio = mask_ratio
+        if mean_v < 45.0 or mean_v > 240.0 or mask_ratio > 0.55:
+            self.last_lighting_warning = "LOW CONFIDENCE"
+        else:
+            self.last_lighting_warning = ""
         if roi_nz < self.cfg.min_pixels:
             return False, 0.0, out_mask, 0.0
 
@@ -87,7 +101,9 @@ class VisionTracker:
         far_rel_top = self.cfg.far_top - self.roi_top
         far_rel_bot = self.cfg.far_bot - self.roi_top
 
-        near_cx, near_area = band_cx(self._mask_roi, near_rel_top, near_rel_bot, self.cfg.band_min_area)
+        near_cx, near_area = band_cx(
+            self._mask_roi, near_rel_top, near_rel_bot, self.cfg.band_min_area
+        )
         far_cx, far_area = band_cx(self._mask_roi, far_rel_top, far_rel_bot, self.cfg.band_min_area)
         if near_cx is None and far_cx is None:
             return False, 0.0, out_mask, 0.0
