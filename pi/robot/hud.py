@@ -57,6 +57,8 @@ _STATE_LOCK = threading.RLock()
 _JPEG_CACHE_LOCK = threading.Lock()
 _LAST_JPEG: bytes | None = None
 _LAST_JPEG_TS: float = 0.0
+_HUD_BUF: NDArray[np.uint8] | None = None
+_HUD_BUF_SHAPE: tuple[int, int] = (0, 0)
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
@@ -78,9 +80,10 @@ def render_hud_jpeg(
     state: HudState = STATE,
     cfg: RobotConfig = _CFG,
     min_interval_s: float = 0.0,
+    jpeg_quality: int = 60,
 ) -> bytes | None:
     """Compose side-by-side camera + green mask HUD image and encode as JPEG bytes."""
-    global _LAST_JPEG, _LAST_JPEG_TS
+    global _LAST_JPEG, _LAST_JPEG_TS, _HUD_BUF, _HUD_BUF_SHAPE
     snap = snapshot_state() if state is STATE else state
     f = snap["frame"]
     if f is None:
@@ -94,51 +97,61 @@ def render_hud_jpeg(
         ):
             return _LAST_JPEG
 
-    left = cv2.resize(f, (cfg.width, cfg.height))
-    cv2.line(left, (cfg.width // 2, 0), (cfg.width // 2, cfg.height), (255, 255, 0), 1)
-    for y in (cfg.far_top, cfg.near_top, cfg.near_bot - 1):
-        cv2.line(left, (0, y), (cfg.width, y), (0, 200, 255), 1)
-    m = snap["mask"]
-    right = (
-        cv2.cvtColor(cv2.resize(m, (cfg.width, cfg.height)), cv2.COLOR_GRAY2BGR)
-        if m is not None
-        else np.zeros_like(left)
-    )
-    img = np.hstack([left, right])
-    warn_txt = f" [{snap['lighting_warning']}]" if snap.get("lighting_warning") else ""
-    cv2.putText(
-        img,
-        (snap["status"] + warn_txt)[:58],
-        (4, 16),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.45,
-        (0, 255, 0),
-        1,
-    )
-    cv2.putText(
-        img,
-        f"err={snap['err']:+.0f}px  conf={snap['confidence']:.2f}  "
-        f"dist={snap['dist']}cm  {snap['fault']}",
-        (4, cfg.height - 8),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.44,
-        (0, 255, 255),
-        1,
-    )
-    ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 60])
-    if not ok:
-        return None
-    data = jpg.tobytes()
-    with _JPEG_CACHE_LOCK:
+        w, h = cfg.width, cfg.height
+        if _HUD_BUF is None or (h, w) != _HUD_BUF_SHAPE:
+            _HUD_BUF = np.empty((h, w * 2, 3), dtype=np.uint8)
+            _HUD_BUF_SHAPE = (h, w)
+        img = _HUD_BUF
+        left = img[:, :w]
+        right = img[:, w:]
+        if f.shape[0] == h and f.shape[1] == w:
+            np.copyto(left, f)
+        else:
+            cv2.resize(f, (w, h), dst=left)
+        cv2.line(left, (w // 2, 0), (w // 2, h), (255, 255, 0), 1)
+        for y in (cfg.far_top, cfg.near_top, cfg.near_bot - 1):
+            cv2.line(left, (0, y), (w, y), (0, 200, 255), 1)
+        m = snap["mask"]
+        if m is not None:
+            m_resized = m if (m.shape[0] == h and m.shape[1] == w) else cv2.resize(m, (w, h))
+            cv2.cvtColor(m_resized, cv2.COLOR_GRAY2BGR, dst=right)
+        else:
+            right.fill(0)
+        warn_txt = f" [{snap['lighting_warning']}]" if snap.get("lighting_warning") else ""
+        cv2.putText(
+            img,
+            (snap["status"] + warn_txt)[:58],
+            (4, 16),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (0, 255, 0),
+            1,
+        )
+        cv2.putText(
+            img,
+            f"err={snap['err']:+.0f}px  conf={snap['confidence']:.2f}  "
+            f"dist={snap['dist']}cm  {snap['fault']}",
+            (4, h - 8),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.44,
+            (0, 255, 255),
+            1,
+        )
+        q = max(10, min(95, int(jpeg_quality)))
+        ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, q])
+        if not ok:
+            return None
+        data = jpg.tobytes()
         _LAST_JPEG = data
         _LAST_JPEG_TS = now
-    return data
+        return data
 
 
 class HudHandler(BaseHTTPRequestHandler):
     """Read-only HTTP HUD handler for /, /stream MJPEG, and /status.json."""
 
     auth_token: str | None = None
+    jpeg_quality: int = 60
     max_conns_per_ip: int = 4
     _conn_lock = threading.Lock()
     _ip_conns: dict[str, int] = {}
@@ -251,7 +264,7 @@ class HudHandler(BaseHTTPRequestHandler):
                     type(self)._active_streams += 1
                 try:
                     while True:
-                        jpg = render_hud_jpeg(min_interval_s=0.1)
+                        jpg = render_hud_jpeg(min_interval_s=0.1, jpeg_quality=self.jpeg_quality)
                         if jpg:
                             self.wfile.write(
                                 b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
@@ -326,7 +339,10 @@ class HudHandler(BaseHTTPRequestHandler):
 
 
 def start_hud_server(
-    port: int, host: str = _CFG.web_host, token: str | None = None
+    port: int,
+    host: str = _CFG.web_host,
+    token: str | None = None,
+    jpeg_quality: int = 60,
 ) -> ThreadingHTTPServer:
     """Start daemon HTTP HUD server; fails closed on non-loopback without token."""
     if host not in _LOOPBACK_HOSTS and not token:
@@ -335,6 +351,7 @@ def start_hud_server(
             "supply --hud-token or HUD_TOKEN."
         )
     HudHandler.auth_token = token
+    HudHandler.jpeg_quality = jpeg_quality
     ThreadingHTTPServer.daemon_threads = True
     try:
         srv = ThreadingHTTPServer((host, port), HudHandler)

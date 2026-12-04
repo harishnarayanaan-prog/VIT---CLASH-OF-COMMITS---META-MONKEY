@@ -133,6 +133,12 @@ def parse_args(
         help="Median filter window for Pi-side ultrasonic display/slowdown (default: 5)",
     )
     ap.add_argument(
+        "--hud-jpeg-quality",
+        type=int,
+        default=60,
+        help="JPEG encoding quality 10..95 for MJPEG HUD (default: 60)",
+    )
+    ap.add_argument(
         "--log-level",
         default="INFO",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
@@ -347,7 +353,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         uno.close()
         raise
 
-    srv = start_hud_server(args.web, host=args.host, token=args.token)
+    srv = start_hud_server(
+        args.web, host=args.host, token=args.token, jpeg_quality=args.hud_jpeg_quality
+    )
     LOG.info("Controller running (mode=%s). Press Ctrl+C to stop.", args.controller)
     try:
         run_loop(
