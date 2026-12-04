@@ -62,10 +62,10 @@ class VisionTracker:
         if frame is None or frame.size == 0:
             return False, 0.0, None, 0.0
 
-        roi = frame[self.roi_top : self.roi_bot, : self.cfg.width]
-        if roi.shape[0] != (self.roi_bot - self.roi_top) or roi.shape[1] != self.cfg.width:
-            resized = np.asarray(cv2.resize(frame, (self.cfg.width, self.cfg.height)), dtype=np.uint8)
-            roi = resized[self.roi_top : self.roi_bot, :]
+        src = frame
+        if frame.shape[0] != self.cfg.height or frame.shape[1] != self.cfg.width:
+            src = np.asarray(cv2.resize(frame, (self.cfg.width, self.cfg.height)), dtype=np.uint8)
+        roi = src[self.roi_top : self.roi_bot, : self.cfg.width]
 
         cv2.GaussianBlur(roi, (5, 5), 0, dst=self._blur_buf)
         cv2.cvtColor(self._blur_buf, cv2.COLOR_BGR2HSV, dst=self._hsv_buf)

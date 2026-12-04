@@ -116,6 +116,13 @@ class VisionAndControlTests(unittest.TestCase):
         self.assertTrue(found_left)
         self.assertLess(err_left, -65.0)
 
+        # VIS-1: 640x480 camera frame must be scaled, not top-left cropped
+        big = np.full((480, 640, 3), 235, dtype=np.uint8)
+        big[:, 306:335] = (40, 200, 40)
+        found_big, err_big, _ = green_go.find_tape(big)
+        self.assertTrue(found_big)
+        self.assertLess(abs(err_big), 2.5)
+
     def test_find_tape_ignores_stray_reflection(self) -> None:
         frame = make_tape_frame(green_go.W // 2)
         frame[green_go.NEAR_TOP + 10 : green_go.NEAR_TOP + 22, 298:312] = (40, 200, 40)
