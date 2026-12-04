@@ -90,7 +90,7 @@ The robot uses a **two-tier embedded hardware architecture** so high-bandwidth c
 | ----------- | --------------- | ----- |
 | `VCC` | `5V` | Regulated 5V from Arduino Uno |
 | `TRIG` | `D12` | 10 µs trigger pulse every `60 ms` |
-| `ECHO` | `D11` | `pulseIn(ECHO, HIGH, 12000)` timeout (~2 m max range) |
+| `ECHO` | `D11` | `pulseIn(ECHO, HIGH, 25000)` timeout (~4 m max range, `-1` on timeout) |
 | `GND` | `GND` | Common ground |
 
 ---
