@@ -4,4 +4,4 @@ We are committed to providing a welcoming, respectful, and harassment-free robot
 
 - Be constructive in code reviews and hardware debugging feedback.
 - Prioritize physical safety and honest reporting of hardware vs. simulated validation.
-- Report unacceptable behavior to `priyanrajj@gmail.com`.
+- Report unacceptable behavior to `harishnarayanaan@gmail.com` or open a private security/conduct report in the repository.

@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import json
 import logging
 import os
+import pathlib
 import sys
 import threading
 import time
 from collections.abc import Sequence
-from typing import Any
+from typing import IO, Any
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from robot.config import RobotConfig, load_config, validate_camera_source
+from robot.config import RobotConfig, load_config, validate_camera_source, validate_log_path
 from robot.control import PidController, ramp_pwm
 from robot.decision import DecisionContext, UltrasonicFilter, decide
 from robot.hud import HudHandler, start_hud_server, update_state
@@ -122,6 +125,16 @@ def parse_args(
         help="Linearly slow down forward speed between 60 cm and 20 cm",
     )
     ap.add_argument(
+        "--curve-slowdown",
+        action="store_true",
+        help="Proactively trim forward speed when far-band lookahead detects a sharp bend",
+    )
+    ap.add_argument(
+        "--telemetry-log",
+        default=None,
+        help="Optional safe .jsonl path to record per-cycle telemetry for post-run analysis",
+    )
+    ap.add_argument(
         "--recover-lost",
         action="store_true",
         help="Briefly turn toward last known error side when line is lost",
@@ -162,8 +175,10 @@ def run_loop(
     max_iterations: int | None = None,
     controller_mode: str = "p",
     approach_slowdown: bool = False,
+    curve_slowdown: bool = False,
     recover_lost: bool = False,
     sonar_window: int = 5,
+    telemetry_sink: IO[str] | None = None,
 ) -> None:
     """Run main vision-to-serial safety control loop (optionally bounded for tests)."""
     mode, recentre_start = "GO", 0.0
@@ -246,7 +261,14 @@ def run_loop(
                 frame, copy_full_mask=HudHandler.has_active_streams()
             )
             light_warn = getattr(tracker, "last_lighting_warning", "")
-            update_state(mask=mask, err=err, confidence=conf, lighting_warning=light_warn)
+            curvature = float(getattr(tracker, "last_curvature_px", 0.0))
+            update_state(
+                mask=mask,
+                err=err,
+                curvature_px=curvature,
+                confidence=conf,
+                lighting_warning=light_warn,
+            )
 
             if found:
                 green_count += 1
@@ -292,7 +314,9 @@ def run_loop(
                     steer_corr=steer_corr,
                     last_known_err=last_known_err,
                     recover_elapsed_s=rec_elapsed,
+                    curvature_px=curvature,
                     approach_slowdown=approach_slowdown,
+                    curve_slowdown=curve_slowdown,
                     recover_lost=recover_lost and recover_start > 0.0,
                     cfg=cfg,
                 )
@@ -320,6 +344,25 @@ def run_loop(
                 continue
 
         update_state(pwm_l=prev_l, pwm_r=prev_r, status=status, reason=reason)
+        if telemetry_sink is not None:
+            telemetry_sink.write(
+                json.dumps(
+                    {
+                        "t": round(now, 4),
+                        "mode": mode,
+                        "status": status,
+                        "reason": reason,
+                        "err_px": round(last_known_err, 2),
+                        "curvature_px": round(float(getattr(tracker, "last_curvature_px", 0.0)), 2),
+                        "dist_cm": uno.dist,
+                        "filtered_dist_cm": filtered_dist,
+                        "pwm_l": prev_l,
+                        "pwm_r": prev_r,
+                        "lighting_warning": getattr(tracker, "last_lighting_warning", ""),
+                    }
+                )
+                + "\n"
+            )
         tag = status.split(" error=")[0]
         if tag != last_tag or now - t_print > 0.3:
             LOG.info("%s (%s)  dist=%dcm", status, reason, uno.dist)
@@ -338,6 +381,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     cfg = load_config(args.config)
     try:
         src = validate_camera_source(args.camera)
+        log_path: pathlib.Path | None = (
+            validate_log_path(args.telemetry_log) if args.telemetry_log else None
+        )
     except ValueError as exc:
         sys.exit(str(exc))
 
@@ -357,23 +403,31 @@ def main(argv: Sequence[str] | None = None) -> None:
         args.web, host=args.host, token=args.token, jpeg_quality=args.hud_jpeg_quality
     )
     LOG.info("Controller running (mode=%s). Press Ctrl+C to stop.", args.controller)
-    try:
-        run_loop(
-            cam,
-            uno,
-            tracker,
-            pid,
-            cfg,
-            controller_mode=args.controller,
-            approach_slowdown=args.approach_slowdown,
-            recover_lost=args.recover_lost,
-            sonar_window=args.sonar_window,
+    with contextlib.ExitStack() as stack:
+        telemetry_fh: IO[str] | None = (
+            stack.enter_context(log_path.open("a", encoding="utf-8"))
+            if log_path is not None
+            else None
         )
-    except KeyboardInterrupt:
-        pass
-    finally:
-        srv.shutdown()
-        srv.server_close()
-        uno.close()
-        cam.close()
-        LOG.info("Stopped.")
+        try:
+            run_loop(
+                cam,
+                uno,
+                tracker,
+                pid,
+                cfg,
+                controller_mode=args.controller,
+                approach_slowdown=args.approach_slowdown,
+                curve_slowdown=args.curve_slowdown,
+                recover_lost=args.recover_lost,
+                sonar_window=args.sonar_window,
+                telemetry_sink=telemetry_fh,
+            )
+        except KeyboardInterrupt:
+            pass
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            uno.close()
+            cam.close()
+            LOG.info("Stopped.")

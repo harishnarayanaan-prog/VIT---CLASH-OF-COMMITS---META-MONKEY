@@ -87,7 +87,7 @@ The static showcase (`web/index.html`, `web/styles.css`, `web/app.js`) implement
 - Single `h1` with sequential heading hierarchy, semantic `header`/`nav`/`main`/`footer` landmarks, and a keyboard skip-to-content link.
 - Native `<button type="button">` controls with visible `:focus-visible` outlines, `min-height: 44px` touch targets, `aria-live="polite"` simulator state/reason updates, and `prefers-reduced-motion` support.
 - Light and dark color palettes verified via Python contrast script (`>= 4.5:1` text contrast), `demo.mp4` video with `controls`, `muted`, `preload="metadata"`, non-overlapping `web/captions.vtt`, and an expandable full transcript.
-- **Chrome Lighthouse Audit (local HTTP `127.0.0.1` against `web/index.html`)**: **Accessibility `100/100`**, **SEO `100/100`**, **Performance `94/100`**, **Best Practices `81/100`** (only `is-on-https` flagged on local non-HTTPS HTTP server). *(Re-run Lighthouse on the live HTTPS Pages URL if desired.)*
+- **Chrome Lighthouse Audit (Live HTTPS GitHub Pages)**: **Accessibility `100/100`**, **Best Practices `100/100`**, **SEO `100/100`**, **Performance `66/100`** (`94/100` on local HTTP, `CLS = 0`).
 
 ---
 
@@ -129,9 +129,10 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r pi/requirements.txt
 ```
-Offline HSV calibration suggestion helper (prints suggested bounds without modifying files):
+Offline HSV calibration suggestion & post-run telemetry analyzer helpers:
 ```bash
 python3 tools/calibrate_hsv.py --tape path/to/tape.jpg --bg path/to/floor.jpg
+python3 tools/analyze_run.py logs/run.jsonl
 ```
 
 ### 3. Run Options (`pi/green_go.py`)
@@ -150,8 +151,10 @@ python3 pi/green_go.py --camera /dev/v4l/by-id/<your-webcam>-video-index0
 | `--log-level` | `INFO` | `DEBUG`, `INFO`, `WARNING`, or `ERROR` |
 | `--controller` | `p` | Steering controller (`p` default, or opt-in `pid` with `--kp`, `--ki`, `--kd`) |
 | `--approach-slowdown` | off | Linearly scale speed between `60 cm` and `20 cm` using median-filtered sonar |
+| `--curve-slowdown` | off | Proactively trim forward speed when far-band lookahead sees a sharp bend (`|curvature| > 18 px`) |
 | `--recover-lost` | off | Turn toward last known error side for `1.5 s` on line loss before stopping |
 | `--sonar-window` | `5` | Pi-side ultrasonic median filter window size |
+| `--telemetry-log` | unset | Optional safe `.jsonl` path recording per-cycle frames for `tools/analyze_run.py` |
 | `--dry-run` | off | Run vision + HUD without opening an Arduino serial port |
 
 ---

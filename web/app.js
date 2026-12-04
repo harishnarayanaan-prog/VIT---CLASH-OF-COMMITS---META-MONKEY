@@ -24,6 +24,7 @@ const offsetEl = document.getElementById("tapeOffset");
 const curveEl = document.getElementById("tapeCurve");
 const distEl = document.getElementById("obstacleDist");
 const presentEl = document.getElementById("tapePresent");
+const curveSlowEl = document.getElementById("curveSlowdownToggle");
 const autoBtn = document.getElementById("autoDemoBtn");
 const webcamBtn = document.getElementById("webcamBtn");
 const resetFaultBtn = document.getElementById("resetFaultBtn");
@@ -122,7 +123,7 @@ function bandCx(mask, top, bot) {
   return [(bestStart + bestEnd) / 2.0, bestScore];
 }
 
-function applyFsmAndHud(found, err, dist, conf) {
+function applyFsmAndHud(found, err, dist, conf, curvaturePx = 0) {
   ctx.strokeStyle = "rgba(0, 200, 255, 0.85)";
   ctx.lineWidth = 1;
   [FAR_TOP, NEAR_TOP, NEAR_BOT - 1].forEach((y) => {
@@ -160,10 +161,18 @@ function applyFsmAndHud(found, err, dist, conf) {
       cls = "warn";
     } else {
       const corr = STEER_GAIN * err;
-      prevL = rampPwm(prevL, FORWARD_PWM + corr);
-      prevR = rampPwm(prevR, FORWARD_PWM - corr);
+      const curveMode = Boolean(curveSlowEl && curveSlowEl.checked);
+      let fwd = FORWARD_PWM;
+      if (curveMode && Math.abs(curvaturePx) > 18) {
+        const trim = Math.min(FORWARD_PWM - MIN_PWM, (Math.abs(curvaturePx) - 18) * 0.65);
+        fwd = FORWARD_PWM - trim;
+      }
+      prevL = rampPwm(prevL, fwd + corr);
+      prevR = rampPwm(prevR, fwd - corr);
       status = `ON TAPE - FORWARD error=${err >= 0 ? "+" : ""}${Math.round(err)}`;
-      reason = `FOLLOW: error ${err >= 0 ? "+" : ""}${Math.round(err)} px (conf ${conf.toFixed(2)})`;
+      reason = fwd < FORWARD_PWM
+        ? `SLOWDOWN (bend ${curvaturePx >= 0 ? "+" : ""}${Math.round(curvaturePx)} px ahead): ${Math.round(fwd)} PWM`
+        : `FOLLOW: error ${err >= 0 ? "+" : ""}${Math.round(err)} px (conf ${conf.toFixed(2)})`;
       serialCmd = `M,${prevL},${prevR},200`;
       cls = "ok";
     }
@@ -250,7 +259,7 @@ function updateSyntheticSim() {
     ctx.stroke();
   }
 
-  applyFsmAndHud(visible, err, dist, visible ? 0.98 : 0.0);
+  applyFsmAndHud(visible, err, dist, visible ? 0.98 : 0.0, visible ? farCx - nearCx : 0);
 }
 
 function processWebcamFrame() {
@@ -278,12 +287,13 @@ function processWebcamFrame() {
     }
     ctx.putImageData(maskImg, W, 0);
 
-    let found = false, err = 0.0, conf = 0.0;
+    let found = false, err = 0.0, conf = 0.0, curv = 0.0;
     if (totalGreen >= MIN_PIXELS) {
       let [near, nearArea] = bandCx(bin, NEAR_TOP, NEAR_BOT);
       let [far, farArea] = bandCx(bin, FAR_TOP, FAR_BOT);
       if (near !== null || far !== null) {
         const both = near !== null && far !== null;
+        if (both) curv = far - near;
         if (near === null) near = far;
         if (far === null) far = near;
         err = 0.6 * (near - W / 2) + 0.4 * (far - W / 2);
@@ -293,7 +303,7 @@ function processWebcamFrame() {
     }
     const dist = parseInt(distEl.value, 10);
     distOut.textContent = `${dist} cm`;
-    applyFsmAndHud(found, err, dist, conf);
+    applyFsmAndHud(found, err, dist, conf, curv);
   }
   webcamRaf = requestAnimationFrame(processWebcamFrame);
 }
@@ -374,7 +384,9 @@ document.querySelectorAll("[data-preset]").forEach((btn) => {
   });
 });
 
-[offsetEl, curveEl, distEl, presentEl].forEach((el) => el.addEventListener("input", updateSyntheticSim));
+[offsetEl, curveEl, distEl, presentEl, curveSlowEl].forEach((el) => {
+  if (el) el.addEventListener("input", updateSyntheticSim);
+});
 
 autoBtn.addEventListener("click", () => {
   if (webcamStream) stopWebcam();

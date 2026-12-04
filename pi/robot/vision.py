@@ -58,6 +58,7 @@ class VisionTracker:
         self.last_mean_v: float = 0.0
         self.last_mask_ratio: float = 0.0
         self.last_lighting_warning: str = ""
+        self.last_curvature_px: float = 0.0
 
     def detect(
         self, frame: NDArray[np.uint8] | None, copy_full_mask: bool = True
@@ -94,6 +95,7 @@ class VisionTracker:
         else:
             self.last_lighting_warning = ""
         if roi_nz < self.cfg.min_pixels:
+            self.last_curvature_px = 0.0
             return False, 0.0, out_mask, 0.0
 
         near_rel_top = self.cfg.near_top - self.roi_top
@@ -106,9 +108,13 @@ class VisionTracker:
         )
         far_cx, far_area = band_cx(self._mask_roi, far_rel_top, far_rel_bot, self.cfg.band_min_area)
         if near_cx is None and far_cx is None:
+            self.last_curvature_px = 0.0
             return False, 0.0, out_mask, 0.0
 
         both_bands = near_cx is not None and far_cx is not None
+        self.last_curvature_px = (
+            float(far_cx - near_cx) if (near_cx is not None and far_cx is not None) else 0.0
+        )
         if near_cx is None:
             near_cx = far_cx
         if far_cx is None:

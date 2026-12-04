@@ -28,7 +28,9 @@ class DecisionContext:
     steer_corr: float | None = None
     last_known_err: float = 0.0
     recover_elapsed_s: float = 0.0
+    curvature_px: float = 0.0
     approach_slowdown: bool = False
+    curve_slowdown: bool = False
     recover_lost: bool = False
     recover_timeout_s: float = 1.5
     cfg: RobotConfig = RobotConfig()
@@ -176,13 +178,26 @@ def decide(ctx: DecisionContext) -> Decision:
     reason = f"FOLLOW: error {ctx.error_px:+.0f} px (conf {ctx.confidence:.2f})"
     if next_mode == "RECENTRE":
         reason = f"RECENTRE: error {ctx.error_px:+.0f} px > {cfg.out_tol_px:.0f} px"
-    elif ctx.approach_slowdown and cfg.stop_cm <= ctx.filtered_dist_cm < 60:
-        scale = max(0.0, min(1.0, (ctx.filtered_dist_cm - cfg.stop_cm) / (60.0 - cfg.stop_cm)))
-        fwd = cfg.min_pwm + scale * (cfg.forward_pwm - cfg.min_pwm)
-        corr = left - cfg.forward_pwm
-        left = fwd + corr
-        right = fwd - corr
-        action = ("MOVE", left, right, ms)
-        reason = f"SLOWDOWN: obstacle {ctx.filtered_dist_cm} cm, speed {fwd:.0f} PWM"
+    else:
+        target_fwd = float(cfg.forward_pwm)
+        slow_reasons: list[str] = []
+        if ctx.approach_slowdown and cfg.stop_cm <= ctx.filtered_dist_cm < 60:
+            scale = max(0.0, min(1.0, (ctx.filtered_dist_cm - cfg.stop_cm) / (60.0 - cfg.stop_cm)))
+            approach_fwd = cfg.min_pwm + scale * (cfg.forward_pwm - cfg.min_pwm)
+            if approach_fwd < target_fwd:
+                target_fwd = approach_fwd
+                slow_reasons.append(f"obstacle {ctx.filtered_dist_cm} cm")
+        if ctx.curve_slowdown and abs(ctx.curvature_px) > 18.0:
+            trim = min(float(cfg.forward_pwm - cfg.min_pwm), (abs(ctx.curvature_px) - 18.0) * 0.65)
+            curve_fwd = float(cfg.forward_pwm) - trim
+            if curve_fwd < target_fwd:
+                target_fwd = curve_fwd
+                slow_reasons.append(f"bend {ctx.curvature_px:+.0f} px ahead")
+        if target_fwd < cfg.forward_pwm:
+            corr = left - cfg.forward_pwm
+            left = target_fwd + corr
+            right = target_fwd - corr
+            action = ("MOVE", left, right, ms)
+            reason = f"SLOWDOWN ({', '.join(slow_reasons)}): {target_fwd:.0f} PWM"
 
     return Decision(action, left, right, ms, next_mode, status, reason, extra_sleep)

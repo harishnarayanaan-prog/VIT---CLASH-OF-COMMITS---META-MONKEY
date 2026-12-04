@@ -10,7 +10,13 @@ _PI_DIR = pathlib.Path(__file__).resolve().parent
 if str(_PI_DIR) not in sys.path:
     sys.path.insert(0, str(_PI_DIR))
 
-from robot.config import RobotConfig, load_config, validate_camera_source, validate_serial_port  # noqa: E402
+from robot.config import (  # noqa: E402
+    RobotConfig,
+    load_config,
+    validate_camera_source,
+    validate_log_path,
+    validate_serial_port,
+)
 from robot.control import PidController, clamp_pwm, ramp_pwm, step_fsm  # noqa: E402
 from robot.decision import Decision, DecisionContext, UltrasonicFilter, decide  # noqa: E402
 from robot.hud import STATE  # noqa: E402
@@ -64,6 +70,7 @@ __all__ = [
     "start_web",
     "step_fsm",
     "validate_camera_source",
+    "validate_log_path",
     "validate_serial_port",
 ]
 

@@ -144,3 +144,14 @@ def validate_serial_port(port: str) -> str:
     if not _PORT_RE.match(cleaned):
         raise ValueError(f"Invalid serial port format: {port!r}")
     return cleaned
+
+
+def validate_log_path(log_path: str) -> pathlib.Path:
+    """Validate optional JSONL telemetry log path without directory traversal."""
+    cleaned = log_path.strip()
+    if not cleaned:
+        raise ValueError("Telemetry log path cannot be empty")
+    p = pathlib.Path(cleaned)
+    if ".." in p.parts or p.suffix.lower() != ".jsonl":
+        raise ValueError(f"Telemetry log must be a safe .jsonl path: {log_path!r}")
+    return p

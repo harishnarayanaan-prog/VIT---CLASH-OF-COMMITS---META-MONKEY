@@ -87,6 +87,12 @@ class VisionAndControlTests(unittest.TestCase):
         for bad_port in ("", "/etc/passwd", "COM1;rm -rf"):
             with self.assertRaises(ValueError):
                 validate_serial_port(bad_port)
+        self.assertEqual(
+            str(green_go.validate_log_path("logs/run.jsonl")), str(pathlib.Path("logs/run.jsonl"))
+        )
+        for bad_log in ("", "../evil.jsonl", "logs/run.txt"):
+            with self.assertRaises(ValueError):
+                green_go.validate_log_path(bad_log)
 
     def test_clamp_and_ramp_pwm(self) -> None:
         self.assertEqual(green_go.clamp_pwm(0), 0)
@@ -730,24 +736,65 @@ class SmartDecisionAndFeaturesTests(unittest.TestCase):
         pid_uno.dist = 85
         pid_uno.fault_state = "OK"
         pid_uno.connected = True
-        with (
-            mock.patch("robot.main.time.sleep", return_value=None),
-            mock.patch(
-                "robot.main.time.monotonic", side_effect=[200.1 + i * 0.03 for i in range(10)]
-            ),
-        ):
-            run_loop(
-                PidCam(),
-                pid_uno,
-                VisionTracker(cfg),
-                PidController(0.28, 0.015, 0.08),
-                cfg,
-                max_iterations=3,
-                controller_mode="pid",
-                approach_slowdown=True,
-                recover_lost=True,
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_file = pathlib.Path(tmpdir) / "run.jsonl"
+            with (
+                mock.patch("robot.main.time.sleep", return_value=None),
+                mock.patch(
+                    "robot.main.time.monotonic", side_effect=[200.1 + i * 0.03 for i in range(10)]
+                ),
+                log_file.open("w", encoding="utf-8") as fh,
+            ):
+                run_loop(
+                    PidCam(),
+                    pid_uno,
+                    VisionTracker(cfg),
+                    PidController(0.28, 0.015, 0.08),
+                    cfg,
+                    max_iterations=3,
+                    controller_mode="pid",
+                    approach_slowdown=True,
+                    curve_slowdown=True,
+                    recover_lost=True,
+                    telemetry_sink=fh,
+                )
+                self.assertGreaterEqual(pid_uno.move.call_count, 1)
+
+            sys.path.insert(0, str(REPO_ROOT / "tools"))
+            import analyze_run
+
+            summary = analyze_run.summarize_telemetry(log_file)
+            self.assertEqual(summary["frames"], 3)
+
+        # Curve preview slowdown unit check + VisionTracker.last_curvature_px
+        curved_frame = make_tape_frame(None)
+        curved_frame[cfg.near_top : cfg.near_bot, 146:175] = (40, 200, 40)
+        curved_frame[cfg.far_top : cfg.far_bot, 186:215] = (40, 200, 40)
+        tracker = VisionTracker(cfg)
+        found_cv, _, _, _ = tracker.detect(curved_frame)
+        self.assertTrue(found_cv)
+        self.assertGreater(tracker.last_curvature_px, 30.0)
+        curve_dec = green_go.decide(
+            green_go.DecisionContext(
+                connected=True,
+                fault_state="OK",
+                frame_valid=True,
+                frame_age_s=0.02,
+                green_count=3,
+                found=True,
+                error_px=12.0,
+                confidence=0.95,
+                dist_cm=85,
+                filtered_dist_cm=85,
+                mode="GO",
+                recentre_elapsed_s=0.0,
+                curvature_px=tracker.last_curvature_px,
+                curve_slowdown=True,
+                cfg=cfg,
             )
-            self.assertGreaterEqual(pid_uno.move.call_count, 1)
+        )
+        self.assertIn("SLOWDOWN", curve_dec.reason)
+        self.assertLess(curve_dec.left, cfg.forward_pwm + cfg.pid.kp * 12.0)
 
 
 if __name__ == "__main__":

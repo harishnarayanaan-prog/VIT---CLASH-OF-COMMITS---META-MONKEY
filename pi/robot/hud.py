@@ -27,6 +27,7 @@ class HudState(TypedDict):
     frame: NDArray[np.uint8] | None
     mask: NDArray[np.uint8] | None
     err: float
+    curvature_px: float
     confidence: float
     status: str
     reason: str
@@ -42,6 +43,7 @@ STATE: HudState = {
     "frame": None,
     "mask": None,
     "err": 0.0,
+    "curvature_px": 0.0,
     "confidence": 0.0,
     "status": "starting",
     "reason": "",
@@ -288,6 +290,7 @@ class HudHandler(BaseHTTPRequestHandler):
                         "reason": snap.get("reason", ""),
                         "lighting_warning": snap.get("lighting_warning", ""),
                         "err": round(snap["err"], 2),
+                        "curvature_px": round(snap.get("curvature_px", 0.0), 2),
                         "confidence": snap["confidence"],
                         "dist_cm": snap["dist"],
                         "fault": snap["fault"],
